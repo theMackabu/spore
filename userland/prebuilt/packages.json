@@ -313,8 +313,8 @@
       ]
     },
     {
-      "url": "https://github.com/theMackabu/ant/releases/download/v16.5.c41757b4.0/ant-linux-aarch64-musl.zip",
-      "sha256": "784f2e670c013b82bac39f9c07253beafd21ccd5d28d6bf0d624e92220abede1",
+      "url": "https://github.com/theMackabu/ant/releases/download/v17.0.2f2c03cb.0/ant-linux-aarch64-musl.zip",
+      "sha256": "fd2db32b284a5d17629c9867f048ca57db0d5cf41283661384fc98ce1ffa6016",
       "files": [
         "ant"
       ]
