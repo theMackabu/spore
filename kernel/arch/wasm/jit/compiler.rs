@@ -1,5 +1,5 @@
 use super::super::{
-    cpu::sx,
+    cpu::{Frame, sx},
     decode::{self, Op},
 };
 use wasm_encoder::{
@@ -14,11 +14,14 @@ mod integer;
 mod memory;
 mod vector;
 
+const PC_OFFSET: u64 = std::mem::offset_of!(Frame, pc) as u64;
+const PSTATE_OFFSET: u64 = std::mem::offset_of!(Frame, pstate) as u64;
 const FLAGS: u32 = 36;
 const LEFT: u32 = 37;
 const RIGHT: u32 = 38;
 const VALUE: u32 = 39;
 const NEXT: u32 = 40;
+const SCRATCH: u32 = 41;
 const RETIRED: u32 = 42;
 
 struct Block {
@@ -308,7 +311,7 @@ pub fn compile(
     }
     if block.flags_read || block.guarded && block.flags_written {
         code.instruction(&I::LocalGet(0))
-            .instruction(&I::I64Load(at(264)))
+            .instruction(&I::I64Load(at(PSTATE_OFFSET)))
             .instruction(&I::I64Const(28))
             .instruction(&I::I64ShrU)
             .instruction(&I::LocalSet(FLAGS));
@@ -384,18 +387,18 @@ pub fn compile(
     if block.flags_written {
         code.instruction(&I::LocalGet(0))
             .instruction(&I::LocalGet(0))
-            .instruction(&I::I64Load(at(264)))
+            .instruction(&I::I64Load(at(PSTATE_OFFSET)))
             .instruction(&I::I64Const(!(0xf0000000u64) as i64))
             .instruction(&I::I64And)
             .instruction(&I::LocalGet(FLAGS))
             .instruction(&I::I64Const(28))
             .instruction(&I::I64Shl)
             .instruction(&I::I64Or)
-            .instruction(&I::I64Store(at(264)));
+            .instruction(&I::I64Store(at(PSTATE_OFFSET)));
     }
     code.instruction(&I::LocalGet(0))
         .instruction(&I::LocalGet(NEXT))
-        .instruction(&I::I64Store(at(256)))
+        .instruction(&I::I64Store(at(PC_OFFSET)))
         .instruction(&I::LocalGet(RETIRED))
         .instruction(&I::LocalGet(3))
         .instruction(&I::I32Or)

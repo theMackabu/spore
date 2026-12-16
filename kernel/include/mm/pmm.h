@@ -21,6 +21,15 @@ uint64_t pmm_alloc_page(void);
 uint64_t pmm_alloc_zero_page(void);
 uint64_t pmm_alloc_contiguous_pages(uint64_t count);
 void *pmm_phys_to_virt(uint64_t pa);
+// The hosted CPU must observe kernel writes through physical aliases, too.
+#ifdef __wasm__
+void pmm_notify_write(const void *dst, size_t len);
+#else
+static inline void pmm_notify_write(const void *dst, size_t len) {
+  (void)dst;
+  (void)len;
+}
+#endif
 void pmm_free_page(uint64_t pa);
 bool pmm_retain_boot_page(uint64_t pa);
 bool pmm_share_page(uint64_t pa);

@@ -1,4 +1,4 @@
-use super::{Block, BlockType, FLAGS, I, LEFT, RIGHT, VALUE};
+use super::{Block, BlockType, FLAGS, I, LEFT, RIGHT, VALUE, ValType};
 use crate::decode::{self, Integer, Op};
 impl Block {
     pub(super) fn integer(&mut self, w: u32) -> bool {
@@ -99,6 +99,84 @@ impl Block {
                 self.pending = Some((bits, arithmetic, sub));
             }
             self.set(d, (immediate || extended || logical_imm) && !flags, wide);
+        } else if matches!(kind, Integer::AddCarry) {
+            self.pack_flags();
+            self.pending = None;
+            self.flags_read = true;
+            self.get(n, false);
+            self.narrow(wide);
+            self.body.push(I::LocalTee(LEFT));
+            self.get(m, false);
+            if sub {
+                self.body.extend([I::I64Const(-1), I::I64Xor]);
+            }
+            self.narrow(wide);
+            self.body.extend([
+                I::LocalTee(RIGHT),
+                I::I64Add,
+                I::LocalGet(FLAGS),
+                I::I64Const(1),
+                I::I64ShrU,
+                I::I64Const(1),
+                I::I64And,
+                I::I64Add,
+            ]);
+            self.narrow(wide);
+            if op & 1 != 0 {
+                self.body.push(I::LocalTee(VALUE));
+                // With carry-in, sum == left also carries when right is all ones.
+                self.body.extend([
+                    I::LocalGet(VALUE),
+                    I::LocalGet(LEFT),
+                    I::I64Eq,
+                    I::I64ExtendI32U,
+                    I::I64Const(1),
+                    I::I64Shl,
+                    I::LocalGet(FLAGS),
+                    I::I64And,
+                ]);
+                self.flags(bits, true, false);
+                self.body
+                    .extend([I::LocalGet(FLAGS), I::I64Or, I::LocalSet(FLAGS)]);
+            }
+            self.set(d, false, true);
+        } else if matches!(kind, Integer::Divide) {
+            let signed = w & 0x400 != 0;
+            let operand = |block: &mut Self, reg| {
+                block.get(reg, false);
+                if !wide && signed {
+                    block.body.push(I::I64Extend32S);
+                } else {
+                    block.narrow(wide);
+                }
+            };
+            operand(self, m);
+            self.body.extend([
+                I::I64Eqz,
+                I::If(BlockType::Result(ValType::I64)),
+                I::I64Const(0),
+                I::Else,
+            ]);
+            if signed && wide {
+                // Negation wraps for MIN / -1, where Wasm div_s would trap.
+                operand(self, m);
+                self.body.extend([
+                    I::I64Const(-1),
+                    I::I64Eq,
+                    I::If(BlockType::Result(ValType::I64)),
+                    I::I64Const(0),
+                ]);
+                operand(self, n);
+                self.body.extend([I::I64Sub, I::Else]);
+            }
+            operand(self, n);
+            operand(self, m);
+            self.body.push(if signed { I::I64DivS } else { I::I64DivU });
+            if signed && wide {
+                self.body.push(I::End);
+            }
+            self.body.push(I::End);
+            self.set(d, false, wide);
         } else if matches!(kind, Integer::Extract) {
             let shift = (w >> 10) & 63;
             if shift >= bits || (w >> 22) & 1 != w >> 31 {
@@ -132,10 +210,34 @@ impl Block {
                 ]);
             }
             self.set(d, false, true);
-        } else if matches!(kind, Integer::ReverseBytes) {
-            let width = 1 << ((w >> 10) & 3);
-            let mask = std::array::from_fn(|i| (i ^ (width - 1)) as u8);
+        } else if matches!(kind, Integer::ReverseBytes | Integer::ReverseBits) {
             self.get(n, false);
+            let width = if matches!(kind, Integer::ReverseBits) {
+                // Swap adjacent bits, pairs and nibbles before reversing bytes.
+                for (shift, mask) in [
+                    (1, 0x5555555555555555),
+                    (2, 0x3333333333333333),
+                    (4, 0x0f0f0f0f0f0f0f0f),
+                ] {
+                    self.body.extend([
+                        I::LocalTee(super::SCRATCH),
+                        I::I64Const(shift),
+                        I::I64ShrU,
+                        I::I64Const(mask),
+                        I::I64And,
+                        I::LocalGet(super::SCRATCH),
+                        I::I64Const(mask),
+                        I::I64And,
+                        I::I64Const(shift),
+                        I::I64Shl,
+                        I::I64Or,
+                    ]);
+                }
+                bits / 8
+            } else {
+                1 << ((w >> 10) & 3)
+            };
+            let mask = std::array::from_fn(|i| (i ^ (width as usize - 1)) as u8);
             self.body.extend([
                 I::I64x2Splat,
                 I::V128Const(i128::from_le_bytes(mask)),
@@ -143,13 +245,22 @@ impl Block {
                 I::I64x2ExtractLane(0),
             ]);
             self.set(d, false, wide);
-        } else if matches!(kind, Integer::LeadingZeros) {
+        } else if matches!(kind, Integer::LeadingZeros | Integer::LeadingSigns) {
             self.get(n, false);
+            let signs = matches!(kind, Integer::LeadingSigns);
+            if signs {
+                self.get(n, false);
+                self.shift(bits - 1, 2, wide);
+                self.body.push(I::I64Xor);
+            }
             if wide {
                 self.body.push(I::I64Clz);
             } else {
                 self.body
                     .extend([I::I32WrapI64, I::I32Clz, I::I64ExtendI32U]);
+            }
+            if signs {
+                self.body.extend([I::I64Const(1), I::I64Sub]);
             }
             self.set(d, false, true);
         } else if matches!(kind, Integer::MultiplyHigh) {
@@ -249,10 +360,18 @@ impl Block {
                     .push(I::I64Const(if op == 0 { !imm } else { imm }));
             }
             self.set(d, false, wide);
-        } else if matches!(kind, Integer::MultiplyAdd) {
+        } else if matches!(kind, Integer::MultiplyAdd | Integer::MultiplyLong) {
             self.get((w >> 10) & 31, false);
-            self.get(n, false);
-            self.get(m, false);
+            for reg in [n, m] {
+                self.get(reg, false);
+                if matches!(kind, Integer::MultiplyLong) {
+                    if w & (1 << 23) == 0 {
+                        self.body.push(I::I64Extend32S);
+                    } else {
+                        self.narrow(false);
+                    }
+                }
+            }
             self.body.extend([
                 I::I64Mul,
                 if w & 0x8000 != 0 {

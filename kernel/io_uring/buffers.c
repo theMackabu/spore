@@ -151,6 +151,7 @@ int uring_fixed_transfer(struct domain *domain, struct uring_buffer *b, struct o
     }
     if (n > len - done) { n = len - done; }
     uint8_t *data = (uint8_t *)pmm_phys_to_virt(b->pages[va / PAGE_SIZE - b->iov.base / PAGE_SIZE]) + va % PAGE_SIZE;
+    if (!write) { pmm_notify_write(data, n); }
     int64_t result =
       write ? vfs_write(&f->node, off + done, data, n) : (int64_t)vfs_read(&f->node, off + done, data, n);
     if (result < 0) {

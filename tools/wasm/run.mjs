@@ -85,11 +85,23 @@ async function boot(
   const decoder = new TextDecoder();
   let guest;
   let tableBase;
-  if (stats) Object.assign(stats, { compiledBlocks: 0, compiledInstructions: 0 });
+  if (stats) Object.assign(stats, { compiledBlocks: 0, compileFailures: 0, compiledInstructions: 0 });
   const started = performance.now();
   let sampledAt = started;
   let retiredTotal = 0;
   let previousTotal = 0;
+  function counters() {
+    return {
+      compiledInstructions: Number(guest.compiled_instructions()),
+      jitLookups: Number(guest.jit_lookups()),
+      jitRevalidations: Number(guest.jit_revalidations()),
+      jitCheckedBytes: Number(guest.jit_checked_bytes()),
+      jitEvictions: Number(guest.jit_evictions()),
+      codePageInvalidations: Number(guest.code_writes()),
+      mappingChanges: Number(guest.mapping_changes()),
+      syscalls: Number(guest.syscall_count()),
+    };
+  }
   function sample(now) {
     if (!onStats) return;
     const interval = now - sampledAt;
@@ -99,7 +111,8 @@ async function boot(
       instructions: retiredTotal,
       instructionsPerSecond: interval > 0 ? Math.round((retiredTotal - previousTotal) * 1000 / interval) : 0,
       compiledBlocks: stats.compiledBlocks,
-      compiledInstructions: Number(guest.compiled_instructions()),
+      compileFailures: stats.compileFailures,
+      ...counters(),
     });
     previousTotal = retiredTotal;
     sampledAt = now;
@@ -125,7 +138,10 @@ async function boot(
             if (stats) ++stats.compiledBlocks;
             return tableBase + slot;
           } catch (e) {
-            if (e instanceof WebAssembly.CompileError) return 0;
+            if (e instanceof WebAssembly.CompileError) {
+              if (stats) ++stats.compileFailures;
+              return 0;
+            }
             throw e;
           }
         },
@@ -246,8 +262,8 @@ async function boot(
       }
       const count = Math.min(remaining, 100_000);
       const now = performance.now();
-      const ticks = Number(now >= nextTick);
-      if (ticks) nextTick = now + 10;
+      const ticks = now < nextTick ? 0 : Math.min(0xffffffff, 1 + Math.floor((now - nextTick) / 10));
+      nextTick += ticks * 10;
       const retired = guest.run_slice(count, ticks, network?.pending?.() ?? false);
       if (retired < 0) throw new Error("CPU stopped without a guest result");
       remaining -= retired;
@@ -276,7 +292,7 @@ async function boot(
     return status;
   } finally {
     publishOutput();
-    if (stats) stats.compiledInstructions = Number(guest.compiled_instructions());
+    if (stats) Object.assign(stats, counters());
     sample(performance.now());
   }
 }

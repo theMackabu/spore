@@ -380,7 +380,9 @@ void vfs_page_cache_truncate(const struct vfs_node *node, uint64_t size) {
         clear_entry(e);
       } else {
         size_t tail = size <= e->off ? 0 : size - e->off;
-        kmemset((uint8_t *)pmm_phys_to_virt(e->mapped.pa) + tail, 0, PAGE_SIZE - tail);
+        uint8_t *dest = (uint8_t *)pmm_phys_to_virt(e->mapped.pa) + tail;
+        pmm_notify_write(dest, PAGE_SIZE - tail);
+        kmemset(dest, 0, PAGE_SIZE - tail);
       }
       any = true;
     }
@@ -398,7 +400,10 @@ void vfs_page_cache_write(const struct vfs_node *node, uint64_t off, const void 
     struct vfs_page_cache_entry *entry = page_cache_find(node, off - within);
     if (entry) {
       uint8_t *dest = (uint8_t *)pmm_phys_to_virt(entry->mapped.pa) + within;
-      if (dest != data) { kmemcpy(dest, data, chunk); }
+      if (dest != data) {
+        pmm_notify_write(dest, chunk);
+        kmemcpy(dest, data, chunk);
+      }
     }
     len -= chunk;
     off += chunk;

@@ -690,7 +690,9 @@ void *vmm_direct_user_buffer(const struct user_address_space *as, uint64_t va, s
     }
     page += count;
   }
-  return (void *)(uintptr_t)(as->hhdm_offset + first_pa + va % PAGE_SIZE);
+  void *buffer = (void *)(uintptr_t)(as->hhdm_offset + first_pa + va % PAGE_SIZE);
+  if (access == VMM_ACCESS_WRITE) { pmm_notify_write(buffer, len); }
+  return buffer;
 }
 
 bool vmm_copy_to_user(const struct user_address_space *as, uint64_t dst, const void *src, size_t len) {
@@ -723,7 +725,9 @@ bool vmm_copy_to_user(const struct user_address_space *as, uint64_t dst, const v
       pa = user_to_phys_checked(as, va, VMM_ACCESS_WRITE);
       if (pa == 0) { return false; }
     }
-    kmemcpy((void *)(uintptr_t)(as->hhdm_offset + pa), s + done, chunk);
+    void *target = (void *)(uintptr_t)(as->hhdm_offset + pa);
+    pmm_notify_write(target, chunk);
+    kmemcpy(target, s + done, chunk);
     done += chunk;
   }
   return true;

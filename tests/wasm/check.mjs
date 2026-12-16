@@ -5,7 +5,17 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeVolumes } from "../../tools/wasm/release-disk.mjs";
-import { run } from "../../tools/wasm/run.mjs";
+import { run as runGuest } from "../../tools/wasm/run.mjs";
+import { traces } from "./traces.mjs";
+
+async function run(kernel, image, options = {}) {
+  const stats = options.stats ?? {};
+  try {
+    return await runGuest(kernel, image, { ...options, stats });
+  } finally {
+    assert.equal(stats.compileFailures, 0, "Wasm JIT emitted an invalid module");
+  }
+}
 
 const [spore, wasm, mode] = process.argv.slice(2);
 const kernel = await WebAssembly.compile(fs.readFileSync(wasm));
@@ -103,6 +113,81 @@ try {
       assert.deepEqual(Buffer.concat(chunks), expected);
       if (jit) assert.ok(stats.compiledInstructions > 0);
     }
+    const generated = path.join(dir, "traces.S");
+    fs.writeFileSync(generated, traces());
+    for (const name of ["traces", "fp-edge", "cache", "counted", "reuse", "timer"]) {
+      const out = path.join(dir, name);
+      exec("aarch64-unknown-linux-musl-gcc", [
+        "-static", "-nostdlib", ...(name === "cache" ? ["-Wl,-Ttext=0x410000"] : []),
+        name === "traces" ? generated : path.join(sources, name + ".S"), "-o", out,
+      ]);
+      const image = fs.readFileSync(out);
+      if (name === "timer") {
+        // Resume the host 100 ms into a 50 ms guest sleep.
+        const original = { performance: globalThis.performance, setTimeout: globalThis.setTimeout };
+        let now = 0;
+        try {
+          globalThis.performance = { now: () => now };
+          globalThis.setTimeout = (fn) => {
+            assert.equal(now, 0, "guest missed its deadline after host suspension");
+            now = 100;
+            fn();
+          };
+          assert.equal(await run(kernel, image), 0);
+          assert.equal(now, 100);
+        } finally {
+          Object.assign(globalThis, original);
+        }
+        continue;
+      }
+      // The native console applies ONLCR to binary output.
+      const reference = exec(spore, ["run", "--accel", "tcg", out, "--", "ok"], 42)
+        .toString("latin1").replaceAll("\r\n", "\n");
+      for (const jit of [false, true]) {
+        const chunks = [], stats = {};
+        assert.equal(await run(kernel, image, {
+          args: ["ok"], jit, stats, write: (_, bytes) => chunks.push(bytes),
+        }), 42, name);
+        assert.deepEqual(Buffer.concat(chunks), Buffer.from(reference, "latin1"), name);
+        if (jit && name !== "fp-edge") assert.ok(stats.compiledInstructions > 0, name);
+        if (jit && name === "cache") assert.ok(stats.compiledInstructions > 50000);
+        if (jit && name === "reuse") {
+          assert.equal(stats.codePageInvalidations, 1);
+          assert.ok(stats.syscalls > 4096 && stats.jitRevalidations < 10);
+          assert.ok(stats.compiledInstructions > 100000);
+        }
+        if (jit && name === "traces") assert.ok(stats.compiledInstructions > 700000);
+        if (name === "counted") {
+          await assert.rejects(run(kernel, image, {
+            args: ["zero"], jit, instructionLimit: 1000000,
+          }), /instruction limit/);
+        }
+      }
+    }
+    for (const name of ["stack", "variants"]) {
+      const out = path.join(dir, name);
+      exec("aarch64-unknown-linux-musl-gcc", [
+        "-static", "-O2", path.join(sources, name + ".c"), "-o", out,
+      ]);
+      for (const jit of [false, true]) {
+        const stats = {};
+        assert.equal(await run(kernel, fs.readFileSync(out), { jit, stats }), 42, name);
+        if (jit) assert.ok(stats.compiledInstructions > 0, name);
+        if (jit && name === "variants") {
+          assert.equal(stats.compiledBlocks, 2);
+          assert.ok(stats.compiledInstructions > 500000);
+          assert.equal(stats.jitEvictions, 0);
+        }
+      }
+    }
+    const concurrent = path.join(dir, "jit-smp");
+    exec("aarch64-unknown-linux-musl-gcc", [
+      "-static", "-O2", "-pthread", "-march=armv8-a", "-mno-outline-atomics",
+      path.join(sources, "jit-smp.c"), "-o", concurrent,
+    ]);
+    const smpStats = {};
+    assert.equal(await run(kernel, fs.readFileSync(concurrent), { cpuCount: 4, stats: smpStats }), 42);
+    assert.ok(smpStats.compiledInstructions > 0);
     const bsd = path.join(dir, "freebsd");
     exec("clang", [
       "--target=aarch64-unknown-freebsd",
@@ -145,6 +230,11 @@ try {
         "-o",
         out,
       ]);
+    }
+    for (const enabled of [false, true]) {
+      const stats = {};
+      assert.equal(await run(kernel, fs.readFileSync(jit), { jit: enabled, args: ["self"], stats }), 42);
+      if (enabled) assert.ok(stats.compiledInstructions > 0);
     }
     for (const backend of [[], ["--wasm"]]) {
       assert.equal(

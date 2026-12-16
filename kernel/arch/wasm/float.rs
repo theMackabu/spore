@@ -83,13 +83,59 @@ pub(super) fn square_root<F: Float>(a: F, round: Round) -> StatusAnd<F> {
     Status::INEXACT.and(F::from_bits(result))
 }
 
-pub(super) fn minmax<F: Float>(a: F, b: F, minimum: bool, numeric: bool) -> StatusAnd<F> {
-    if a.is_signaling() || b.is_signaling() {
-        let nan = if a.is_signaling() { a } else { b };
-        return Status::INVALID_OP.and(F::from_bits(nan.to_bits() | (1 << (F::PRECISION - 2))));
+// APFloat reports tininess after rounding. A result rounded up to the
+// smallest normal is ambiguous, so repeat just that case toward zero.
+pub(super) fn rounded<F: Float>(round: Round, op: impl Fn(Round) -> StatusAnd<F>) -> StatusAnd<F> {
+    let mut result = op(round);
+    if result.status.contains(Status::INEXACT)
+        && result.value.is_smallest_normalized()
+        && round != Round::TowardZero
+        && op(Round::TowardZero).value.is_denormal()
+    {
+        result.status |= Status::UNDERFLOW;
     }
-    if numeric && a.is_nan() != b.is_nan() {
+    result
+}
+
+fn propagate_nan<F: Float>(operands: &[F]) -> Option<StatusAnd<F>> {
+    if let Some(&n) = operands.iter().find(|n| n.is_signaling()) {
+        return Some(Status::INVALID_OP.and(F::from_bits(n.to_bits() | (1 << (F::PRECISION - 2)))));
+    }
+    operands
+        .iter()
+        .find(|n| n.is_nan())
+        .map(|&n| Status::OK.and(n))
+}
+
+pub(super) fn binary<F: Float>(
+    a: F,
+    b: F,
+    op: impl Fn(F, F, Round) -> StatusAnd<F>,
+    round: Round,
+) -> StatusAnd<F> {
+    if let Some(nan) = propagate_nan(&[a, b]) {
+        return nan;
+    }
+    rounded(round, |r| op(a, b, r))
+}
+
+pub(super) fn fused<F: Float>(a: F, b: F, c: F, round: Round) -> StatusAnd<F> {
+    // FPMulAdd processes the addend first. A quiet addend cannot mask 0 * infinity.
+    if c.is_nan()
+        && !c.is_signaling()
+        && (a.is_zero() && b.is_infinite() || b.is_zero() && a.is_infinite())
+    {
+        return Status::INVALID_OP.and(F::NAN);
+    }
+    propagate_nan(&[c, a, b]).unwrap_or_else(|| rounded(round, |r| a.mul_add_r(b, c, r)))
+}
+
+pub(super) fn minmax<F: Float>(a: F, b: F, minimum: bool, numeric: bool) -> StatusAnd<F> {
+    if numeric && !a.is_signaling() && !b.is_signaling() && a.is_nan() != b.is_nan() {
         return Status::OK.and(if a.is_nan() { b } else { a });
+    }
+    if let Some(nan) = propagate_nan(&[a, b]) {
+        return nan;
     }
     Status::OK.and(if minimum { a.minimum(b) } else { a.maximum(b) })
 }
@@ -100,7 +146,7 @@ impl Cpu {
     }
 
     pub(super) fn flush_input<F: Float>(&mut self, f: F) -> F {
-        if self.context.fpcr & (1 << 24) != 0 && f.is_denormal() {
+        if F::BITS != 16 && self.context.fpcr & (1 << 24) != 0 && f.is_denormal() {
             self.context.fpsr |= 1 << 7;
             return F::ZERO.copy_sign(f);
         }
@@ -112,13 +158,18 @@ impl Cpu {
     }
 
     pub(super) fn fp_bits<F: Float>(&mut self, result: StatusAnd<F>) -> u128 {
-        self.context.fpsr |= u64::from(result.status.bits());
         let f = result.value;
+        if F::BITS != 16
+            && self.context.fpcr & (1 << 24) != 0
+            && (f.is_denormal() || result.status.contains(Status::UNDERFLOW))
+        {
+            // FZ raises UFC without adding IXC or clearing an earlier sticky IXC.
+            self.context.fpsr |= u64::from(Status::UNDERFLOW.bits());
+            return F::ZERO.copy_sign(f).to_bits();
+        }
+        self.context.fpsr |= u64::from(result.status.bits());
         if self.context.fpcr & (1 << 25) != 0 && f.is_nan() {
             F::NAN
-        } else if self.context.fpcr & (1 << 24) != 0 && f.is_denormal() {
-            self.context.fpsr |= 1 << 3;
-            F::ZERO.copy_sign(f)
         } else {
             f
         }
@@ -132,7 +183,7 @@ impl Cpu {
         macro_rules! convert {
             ($src:ty, $dst:ty) => {{
                 let a = self.fp_input::<$src>(n);
-                let converted: StatusAnd<$dst> = a.convert_r(round, &mut false);
+                let converted: StatusAnd<$dst> = rounded(round, |r| a.convert_r(r, &mut false));
                 self.fp_result(d, converted);
                 return Ok(());
             }};
@@ -154,6 +205,47 @@ impl Cpu {
     }
 
     fn scalar<F: Float>(&mut self, w: u32) -> Result<(), Fault> {
+        // Wasm arithmetic rounds to nearest-even. Away from underflow, a
+        // finite normal result can only add IXC, which must already be set.
+        if self.context.fpcr & (7 << 22) == 0 && self.context.fpsr & 16 != 0 {
+            let a = self.context.v[((w >> 5) & 31) as usize];
+            let b = self.context.v[((w >> 16) & 31) as usize];
+            macro_rules! native {
+                ($ty:ty) => {{
+                    let x = <$ty>::from_bits(a as _);
+                    let y = <$ty>::from_bits(b as _);
+                    let z = match w & 0xff20fc00 {
+                        0x1e200800 => x * y,
+                        0x1e201800 => x / y,
+                        0x1e202800 => x + y,
+                        0x1e203800 => x - y,
+                        _ if w & 0xffbffc00 == 0x1e21c000 => x.sqrt(),
+                        _ => return self.scalar_soft::<F>(w),
+                    };
+                    if z.is_finite() && z.abs() >= 2.0 * <$ty>::MIN_POSITIVE {
+                        let dst = (w & 31) as usize;
+                        let bits = u128::from(z.to_bits());
+                        #[cfg(debug_assertions)]
+                        {
+                            let fpsr = self.context.fpsr;
+                            self.scalar_soft::<F>(w)?;
+                            assert_eq!((self.context.v[dst], self.context.fpsr), (bits, fpsr));
+                        }
+                        self.context.v[dst] = bits;
+                        return Ok(());
+                    }
+                }};
+            }
+            if F::BITS == 32 {
+                native!(f32)
+            } else {
+                native!(f64)
+            }
+        }
+        self.scalar_soft::<F>(w)
+    }
+
+    fn scalar_soft<F: Float>(&mut self, w: u32) -> Result<(), Fault> {
         let d = (w & 31) as usize;
         let n = ((w >> 5) & 31) as usize;
         let m = ((w >> 16) & 31) as usize;
@@ -168,7 +260,7 @@ impl Cpu {
             let sub = w & (1 << 15) != 0;
             let a = if sub ^ neg { -a } else { a };
             let c = if neg { -c } else { c };
-            self.fp_result(d, a.mul_add_r(b, c, round));
+            self.fp_result(d, fused(a, b, c, round));
             return Ok(());
         }
         if matches!(w & 0x7fbe0000, 0x1e020000 | 0x1e180000) {
@@ -300,12 +392,12 @@ impl Cpu {
         if w & 0xff200c00 == 0x1e200800 {
             let b = self.fp_input::<F>(m);
             let result = match (w >> 12) & 15 {
-                0 => a.mul_r(b, round),
-                1 => a.div_r(b, round),
-                2 => a.add_r(b, round),
-                3 => a.sub_r(b, round),
+                0 => binary(a, b, F::mul_r, round),
+                1 => binary(a, b, F::div_r, round),
+                2 => binary(a, b, F::add_r, round),
+                3 => binary(a, b, F::sub_r, round),
                 op @ 4..=7 => minmax(a, b, op & 1 != 0, op & 2 != 0),
-                8 => a.mul_r(b, round).map(|x| -x),
+                8 => binary(a, b, F::mul_r, round).map(|x| -x),
                 _ => return Err(Fault::Instruction(w)),
             };
             self.fp_result(d, result);

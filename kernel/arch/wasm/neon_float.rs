@@ -1,6 +1,6 @@
 use super::cpu::{Cpu, Fault};
 use super::estimate::{self, Estimate};
-use super::float::{from_integer, minmax, rounding, square_root};
+use super::float::{binary, from_integer, fused, minmax, rounded, rounding, square_root};
 use rustc_apfloat::{
     Float, FloatConvert, Round, Status, StatusAnd,
     ieee::{Double, Half, Single},
@@ -109,8 +109,10 @@ impl Cpu {
             let a = self.flush_input(A::from_bits(
                 (n >> ((i + start) * A::BITS)) & ((1 << A::BITS) - 1),
             ));
-            let res: StatusAnd<B> = a.convert_r(round, &mut false);
-            let jam = odd && res.status.contains(Status::INEXACT);
+            let res: StatusAnd<B> = rounded(round, |r| a.convert_r(r, &mut false));
+            let jam = odd
+                && res.status.contains(Status::INEXACT)
+                && !(self.context.fpcr & (1 << 24) != 0 && res.status.contains(Status::UNDERFLOW));
             out |= (self.fp_bits(res) | u128::from(jam)) << (B::BITS * i);
         }
         if narrow && upper {
@@ -202,7 +204,7 @@ impl Cpu {
             for i in 1..elements {
                 let b = self.flush_input(F::from_bits(lane(1, i)));
                 let res = if matches!(kind, ReduceAdd) {
-                    acc.add_r(b, round)
+                    binary(acc, b, F::add_r, round)
                 } else {
                     minmax(acc, b, min, numeric)
                 };
@@ -323,10 +325,10 @@ impl Cpu {
                 continue;
             }
             let res = match kind {
-                Add | PairAdd => a.add_r(b, round),
-                Sub => a.sub_r(b, round),
-                Div => a.div_r(b, round),
-                AbsoluteDifference => a.sub_r(b, round).map(Float::abs),
+                Add | PairAdd => binary(a, b, F::add_r, round),
+                Sub => binary(a, b, F::sub_r, round),
+                Div => binary(a, b, F::div_r, round),
+                AbsoluteDifference => binary(a, b, F::sub_r, round).map(Float::abs),
                 MulX if a.is_zero() && b.is_infinite() || b.is_zero() && a.is_infinite() => {
                     F::from_i128(if a.is_negative() != b.is_negative() {
                         -2
@@ -334,10 +336,10 @@ impl Cpu {
                         2
                     })
                 }
-                Mul | MulX => a.mul_r(b, round),
+                Mul | MulX => binary(a, b, F::mul_r, round),
                 Fma(neg) => {
                     let c = self.flush_input(F::from_bits(lane(0, i)));
-                    (if neg { -a } else { a }).mul_add_r(b, c, round)
+                    fused(if neg { -a } else { a }, b, c, round)
                 }
                 MinMax { min, numeric } => minmax(a, b, min, numeric),
                 PairExtrema => minmax(a, b, min, numeric),
@@ -347,7 +349,7 @@ impl Cpu {
                     let v = if a.is_zero() && b.is_infinite() || b.is_zero() && a.is_infinite() {
                         Status::OK.and(c)
                     } else {
-                        (-a).mul_add_r(b, c, round)
+                        fused(-a, b, c, round)
                     };
                     v.map(|x| if root { x.scalbn(-1) } else { x })
                 }

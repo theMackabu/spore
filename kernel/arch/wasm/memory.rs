@@ -28,16 +28,94 @@ const _: () = assert!(
     std::mem::size_of::<Translation>() == 16 && std::mem::offset_of!(Translation, physical) == 8
 );
 
-thread_local! {
-    static CODE_EPOCH: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+// One Wasm instance hosts one machine. Keep the page registry separate from
+// the CPU borrow so kernel callbacks can invalidate code during a syscall.
+#[derive(Default, Clone)]
+struct Page {
+    generation: u64,
+    references: u32,
 }
 
-pub fn code_epoch() -> u64 {
-    CODE_EPOCH.get()
+thread_local! {
+    static PAGES: std::cell::RefCell<Vec<Page>> = const { std::cell::RefCell::new(Vec::new()) };
+    static WRITES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static MARKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+// A quick negative check for traces with many spans. An unrelated write
+// only requires checking the recorded generations, never rereading the code.
+#[unsafe(no_mangle)]
+pub extern "C" fn code_writes() -> u64 {
+    WRITES.get()
+}
+
+pub(super) struct Watch {
+    index: usize,
+    generation: u64,
+}
+
+impl Watch {
+    pub fn new(words: &[u32]) -> Self {
+        let index = words.as_ptr() as usize >> 12;
+        PAGES.with_borrow_mut(|pages| {
+            if pages.len() <= index {
+                pages.resize(index + 1, Page::default());
+            }
+            let page = &mut pages[index];
+            if page.references == 0 {
+                MARKS.set(MARKS.get() + 1);
+            }
+            page.references += 1;
+            Self {
+                index,
+                generation: page.generation,
+            }
+        })
+    }
+
+    #[inline]
+    pub fn current(&self) -> bool {
+        PAGES.with_borrow(|pages| pages[self.index].generation == self.generation)
+    }
+
+    pub fn matches(&self, words: &[u32]) -> bool {
+        self.index == words.as_ptr() as usize >> 12 && self.current()
+    }
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        PAGES.with_borrow_mut(|pages| {
+            let page = &mut pages[self.index];
+            if self.generation == page.generation {
+                page.references -= 1;
+            }
+        });
+    }
+}
+
+// A write retires every watch on the old contents. The next dispatch must
+// validate the span and register a fresh watch before it can execute again.
+#[unsafe(no_mangle)]
+pub extern "C" fn pmm_notify_write(dst: *const u8, len: usize) {
+    if len == 0 {
+        return;
+    }
+    let start = dst as usize >> 12;
+    let last = (dst as usize + (len - 1)) >> 12;
+    PAGES.with_borrow_mut(|pages| {
+        for page in pages.iter_mut().take(last + 1).skip(start) {
+            if page.references != 0 {
+                page.references = 0;
+                page.generation += 1;
+                WRITES.set(WRITES.get() + 1);
+            }
+        }
+    });
 }
 
 pub struct Memory {
-    code_pages: Vec<u64>,
+    marks: u64,
     populated: Vec<u16>,
     generation: u64,
     translations: [[Translation; SLOTS]; 3],
@@ -46,7 +124,7 @@ impl Memory {
     pub fn new() -> Self {
         Self {
             generation: 0,
-            code_pages: Default::default(),
+            marks: 0,
             populated: Vec::new(),
             translations: [[EMPTY; SLOTS]; 3],
         }
@@ -54,14 +132,33 @@ impl Memory {
     pub(super) fn table(&self) -> *const Translation {
         self.translations[0].as_ptr()
     }
-    pub fn sync(&mut self) {
-        CODE_EPOCH.set(code_epoch() + 1);
-        self.sync_mappings();
+    pub fn mapping(&self) -> (usize, u64) {
+        // CPU-local TLBs may describe distinct address spaces at the same generation.
+        (self as *const Self as usize, self.generation)
     }
-    fn sync_mappings(&mut self) {
+
+    pub fn sync_writes(&mut self) {
+        let marks = MARKS.get();
+        if self.marks == marks {
+            return;
+        }
+        self.marks = marks;
+        PAGES.with_borrow(|pages| {
+            for slot in &mut self.translations[Access::Write as usize] {
+                if pages
+                    .get(slot.physical as usize >> 12)
+                    .is_some_and(|p| p.references != 0)
+                {
+                    slot.page = EMPTY.page;
+                }
+            }
+        });
+    }
+
+    pub fn sync(&mut self) {
         let generation = unsafe { (&raw const wasm_tlb_generation).read_volatile() };
         if self.generation != generation {
-            CODE_EPOCH.set(code_epoch() + 1);
+            super::jit::mapping_change();
             if self.populated.len() <= 64 {
                 for key in self.populated.drain(..) {
                     self.translations[key as usize / SLOTS][key as usize % SLOTS] = EMPTY;
@@ -102,21 +199,14 @@ impl Memory {
         access: Access,
     ) -> Result<*mut u8, super::cpu::Fault> {
         let physical = unsafe { wasm_translate(page << 12, access as u32) };
-        self.sync_mappings();
+        self.sync();
         if physical.is_null() {
             return Err(super::cpu::Fault::Memory(access, addr));
         }
-        let index = physical as usize >> 12;
-        if access == Access::Write
-            && self
-                .code_pages
-                .get(index / 64)
-                .is_some_and(|bits| bits & (1 << (index % 64)) != 0)
-        {
-            CODE_EPOCH.set(code_epoch() + 1);
-        } else {
-            self.cache(access, page, physical);
+        if access == Access::Write {
+            pmm_notify_write(physical, 1);
         }
+        self.cache(access, page, physical);
         Ok(physical)
     }
 
@@ -140,19 +230,6 @@ impl Memory {
             self.cache(Access::Execute, page, physical);
             physical
         };
-        let index = physical as usize >> 12;
-        let bit = 1u64 << (index % 64);
-        if self.code_pages.len() <= index / 64 {
-            self.code_pages.resize(index / 64 + 1, 0);
-        }
-        if self.code_pages[index / 64] & bit == 0 {
-            self.code_pages[index / 64] |= bit;
-            for slot in &mut self.translations[Access::Write as usize] {
-                if slot.physical == physical {
-                    slot.page = EMPTY.page;
-                }
-            }
-        }
         let off = pc as usize & 4095;
         Some(unsafe { std::slice::from_raw_parts(physical.add(off).cast(), (4096 - off) / 4) })
     }
@@ -216,6 +293,7 @@ impl Memory {
                 if page.is_null() {
                     return Err(super::cpu::Fault::Memory(Access::Write, addr));
                 }
+                pmm_notify_write(page, 1);
                 p = unsafe { page.add(addr as usize & 4095) };
             }
             unsafe { std::ptr::copy_nonoverlapping(bytes[first..].as_ptr(), next, size - first) };

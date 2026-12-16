@@ -40,8 +40,9 @@ static uint64_t loadavg_step(uint64_t old, uint64_t active, uint64_t exp) {
 
 static void update_loadavg(void) {
   if (next_loadavg_tick == 0) { next_loadavg_tick = LOADAVG_INTERVAL_TICKS; }
+  if (scheduler_ticks < next_loadavg_tick) { return; }
+  uint64_t active = runnable_thread_count();
   while (scheduler_ticks >= next_loadavg_tick) {
-    uint64_t active = runnable_thread_count();
     loadavg_scaled[0] = loadavg_step(loadavg_scaled[0], active, LOADAVG_EXP_1);
     loadavg_scaled[1] = loadavg_step(loadavg_scaled[1], active, LOADAVG_EXP_5);
     loadavg_scaled[2] = loadavg_step(loadavg_scaled[2], active, LOADAVG_EXP_15);
@@ -55,6 +56,10 @@ void cell_accounting_reset(void) {
   loadavg_scaled[1] = 0;
   loadavg_scaled[2] = 0;
   next_loadavg_tick = LOADAVG_INTERVAL_TICKS;
+}
+
+void cell_advance_idle_ticks(uint32_t elapsed) {
+  scheduler_ticks += elapsed;
 }
 
 uint64_t cell_account_tick(uint32_t cpu, bool from_lower_el, bool idle) {

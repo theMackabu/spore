@@ -337,7 +337,10 @@ void pmm_free_page(uint64_t pa) {
   uint64_t page = pa / PAGE_SIZE;
   if (!valid_page(page)) { return; }
   uint16_t *counts = counts_for(page);
-  if (counts[page % REFS_PER_PAGE] && !--counts[page % REFS_PER_PAGE]) { release_page(page); }
+  if (counts[page % REFS_PER_PAGE] && !--counts[page % REFS_PER_PAGE]) {
+    pmm_notify_write(pmm_phys_to_virt(pa), PAGE_SIZE);
+    release_page(page);
+  }
 }
 
 bool pmm_retain_boot_page(uint64_t pa) {

@@ -1,7 +1,6 @@
-use super::{Block, BlockType, I, NEXT, at};
+use super::{Block, BlockType, I, NEXT, SCRATCH as ADDR, at};
 use crate::{cpu::sx, memory::SLOTS};
 
-const ADDR: u32 = 41;
 const SLOT: u32 = 43;
 const HOST: u32 = 44;
 
@@ -17,6 +16,8 @@ struct Transfer {
     post: bool,
     index: Option<(u32, u32, u32)>,
     vector: bool,
+    sign_bits: u32,
+    literal: bool,
 }
 impl Transfer {
     fn bytes(&self) -> i64 {
@@ -27,16 +28,41 @@ impl Transfer {
         let scale = w >> 30;
         let base = (w >> 5) & 31;
         let first = w & 31;
-        if w & 0x3a000000 == 0x28000000 && (matches!(scale, 0 | 2) || vector && scale == 1) {
+        if w & 0x3b000000 == 0x18000000 && scale < 3 {
+            return Some(Self {
+                size: if vector {
+                    4 << scale
+                } else if scale == 1 {
+                    8
+                } else {
+                    4
+                },
+                load: true,
+                first,
+                second: None,
+                base: 0,
+                displacement: (sx(u64::from((w >> 5) & 0x7ffff), 19) as i64) * 4,
+                update: false,
+                post: false,
+                index: None,
+                vector,
+                sign_bits: if !vector && scale == 2 { 64 } else { 0 },
+                literal: true,
+            });
+        }
+        if w & 0x3a000000 == 0x28000000 && scale < 3 {
             let size = if vector {
                 4 << scale
-            } else if scale == 0 {
+            } else if scale < 2 {
                 4
             } else {
                 8
             };
             let mode = (w >> 23) & 3;
             let second = (w >> 10) & 31;
+            if !vector && scale == 1 && (mode == 0 || w & (1 << 22) == 0) {
+                return None;
+            }
             if !vector && mode & 1 != 0 && base != 31 && (base == first || base == second) {
                 return None;
             }
@@ -51,13 +77,18 @@ impl Transfer {
                 post: mode == 1,
                 index: None,
                 vector,
+                sign_bits: if !vector && scale == 1 { 64 } else { 0 },
+                literal: false,
             });
         }
         let op = (w >> 22) & 3;
-        if w & 0x3a000000 != 0x38000000 || op > 1 && !(vector && scale == 0) {
+        if w & 0x3a000000 != 0x38000000
+            || vector && op >= 2 && scale != 0
+            || !vector && op >= 2 && (scale == 3 || op == 3 && scale == 2)
+        {
             return None;
         }
-        let scale = if op > 1 { 4 } else { scale };
+        let scale = if vector && op > 1 { 4 } else { scale };
         let size = 1 << scale;
         let mut index = None;
         let (displacement, mode) = if w & (1 << 24) != 0 {
@@ -79,7 +110,15 @@ impl Transfer {
         }
         Some(Self {
             size,
-            load: w & (1 << 22) != 0,
+            load: if vector { op & 1 != 0 } else { op != 0 },
+            sign_bits: if vector || op < 2 {
+                0
+            } else if op == 2 {
+                64
+            } else {
+                32
+            },
+            literal: false,
             first,
             second: None,
             base,
@@ -135,7 +174,11 @@ impl Block {
 
     fn guard_transfer(&mut self, t: &Transfer, pc: u64, retired: usize, start: i64, bytes: u32) {
         self.guarded = true;
-        self.get(t.base, true);
+        if t.literal {
+            self.body.push(I::I64Const(pc as i64));
+        } else {
+            self.get(t.base, true);
+        }
         if let Some((reg, extend, shift)) = t.index {
             self.get(reg, false);
             match extend {
@@ -249,13 +292,16 @@ impl Block {
             }
             self.body.push(I::LocalGet(host));
             if t.load {
-                self.body.push(match t.size {
-                    1 => I::I64Load8U(arg),
-                    2 => I::I64Load16U(arg),
-                    4 => I::I64Load32U(arg),
+                self.body.push(match (t.size, t.sign_bits != 0) {
+                    (1, true) => I::I64Load8S(arg),
+                    (2, true) => I::I64Load16S(arg),
+                    (4, true) => I::I64Load32S(arg),
+                    (1, false) => I::I64Load8U(arg),
+                    (2, false) => I::I64Load16U(arg),
+                    (4, false) => I::I64Load32U(arg),
                     _ => I::I64Load(arg),
                 });
-                self.set(r, false, true);
+                self.set(r, false, t.sign_bits != 32);
             } else {
                 self.get(r, false);
                 self.body.push(match t.size {

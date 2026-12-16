@@ -135,6 +135,9 @@ pub extern "C" fn run_slice(budget: u32, ticks: u32, network_ready: bool) -> i32
                 continue;
             }
             inactive = 0;
+            // CPUs run serially. Scrub write aliases marked by another CPU
+            // before this one executes any interpreted or compiled stores.
+            cpu.memory.sync_writes();
             let end = if count == 1 {
                 budget
             } else {

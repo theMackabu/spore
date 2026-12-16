@@ -26,6 +26,7 @@ void uring_extra_append(struct uring *r, struct uring_extra *item) {
   ++r->backlog;
   if (r->rings) {
     struct rings *h = pmm_phys_to_virt(r->rings);
+    pmm_notify_write(&h->sq_flags, sizeof(h->sq_flags));
     __atomic_store_n(&h->sq_flags, 2, __ATOMIC_RELEASE);
   }
 }
@@ -51,6 +52,7 @@ void uring_flush_overflow(struct uring *r) {
   if (!r->overflow_head) {
     r->overflow_tail = NULL;
     struct rings *h = pmm_phys_to_virt(r->rings);
+    pmm_notify_write(&h->sq_flags, sizeof(h->sq_flags));
     __atomic_store_n(&h->sq_flags, 0, __ATOMIC_RELEASE);
   }
 }

@@ -28,7 +28,11 @@ pub struct Frame {
     esr: u64,
     pad: u64,
 }
-const _: () = assert!(std::mem::size_of::<Frame>() == 288);
+const _: () = {
+    assert!(std::mem::size_of::<Frame>() == 288);
+    assert!(std::mem::offset_of!(Frame, pc) == 256);
+    assert!(std::mem::offset_of!(Frame, pstate) == 264);
+};
 
 #[repr(C, align(16))]
 #[derive(Default)]
@@ -144,6 +148,7 @@ impl Cpu {
     }
 
     pub(super) fn syscall(&mut self) {
+        super::jit::syscall();
         self.reservation = None;
         self.idle = unsafe { wasm_syscall(&mut self.f, &mut self.context) };
         self.memory.sync();
@@ -214,12 +219,6 @@ impl Cpu {
             }
             Breakpoint => return Err(Fault::Breakpoint),
             Syscall => {
-                if matches!(
-                    slot_op,
-                    BranchRegister | Conditional | CompareBranch | TestBranch
-                ) {
-                    self.branches[(pc >> 2) as usize & 4095] = next;
-                }
                 self.f.pc = next;
                 self.syscall();
                 return Ok(true);
@@ -228,7 +227,7 @@ impl Cpu {
                 0xd53bd040 => self.set(rd, self.context.tls),
                 0xd51bd040 => self.context.tls = self.reg(rd),
                 0xd53b00e0 => self.set(rd, 16),
-                0xd53b0020 => self.set(rd, 0x3444c004),
+                0xd53b0020 => self.set(rd, 0xb444c004),
                 0xd53be000 => self.set(rd, unsafe { arch_counter_frequency() }),
                 0xd53be020 | 0xd53be040 => self.set(rd, unsafe { arch_counter_value() }),
                 0xd53b4200 => self.set(rd, self.f.pstate & 0xf0000000),

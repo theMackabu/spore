@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct trap_frame {
@@ -13,6 +14,9 @@ struct trap_frame {
 };
 
 static_assert(sizeof(struct trap_frame) == 288, "AArch64 exception frame size");
+
+static_assert(offsetof(struct trap_frame, elr_el1) == 256, "AArch64 frame PC");
+static_assert(offsetof(struct trap_frame, spsr_el1) == 264, "AArch64 frame PSTATE");
 
 struct fp_state {
   uint8_t q[32][16];

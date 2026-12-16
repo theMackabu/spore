@@ -289,7 +289,8 @@ struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args
     .phys_addr = (uint64_t)(uintptr_t)image - hhdm, .size = size, .path = "/spore.app"};
   struct spore_boot_info boot = {.hhdm_offset = hhdm, .modules = size ? &payload : NULL, .module_count = size ? 1 : 0};
   if (!size && bytes) {
-    payload = (struct spore_boot_module){.phys_addr = (uintptr_t)args - hhdm, .size = bytes, .path = "/run/console-user"};
+    payload =
+      (struct spore_boot_module){.phys_addr = (uintptr_t)args - hhdm, .size = bytes, .path = "/run/console-user"};
     boot.modules = &payload;
     boot.module_count = 1;
     bytes = 0;
@@ -429,8 +430,10 @@ bool wasm_timer(struct trap_frame *f, struct arch_thread_context *context, unsig
     net_poll();
     cell_wake_poll_waiters_internal();
   }
-  while (ticks--) {
+  if (ticks) {
     if (!cpu_id) {
+      // A suspended host advances deadlines without spending guest CPU budget.
+      cell_advance_idle_ticks(ticks - 1);
       wasm_poll_input();
       struct trap_frame *active = cpus[0].idle ? NULL : f;
       uint32_t size = host_winsize();

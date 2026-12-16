@@ -14,6 +14,7 @@ static uint32_t load(const uint32_t *v) {
   return __atomic_load_n(v, __ATOMIC_ACQUIRE);
 }
 static void publish(uint32_t *v, uint32_t n) {
+  pmm_notify_write(v, sizeof(*v));
   __atomic_store_n(v, n, __ATOMIC_RELEASE);
 }
 
@@ -29,6 +30,7 @@ bool uring_submitting;
 
 static inline void write_cqe(struct cqe *cq, unsigned tail, unsigned mask, unsigned shift, struct cqe c) {
   unsigned slot = (tail & mask) << shift;
+  pmm_notify_write(cq + slot, sizeof(*cq) << shift);
   cq[slot] = c;
   if (shift) { cq[slot + 1] = (struct cqe){0}; }
 }
@@ -41,6 +43,7 @@ static unsigned copy_nops(const struct sqe *sq, struct cqe *cq, unsigned max) {
     if (opcode_flags_priority || sq[n].personality || sq[n].op_flags) { break; }
     cq[n] = (struct cqe){.data = sq[n].data};
   }
+  pmm_notify_write(cq, n * sizeof(*cq));
   return n;
 }
 
