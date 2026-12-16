@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergeVolumes } from "../../tools/wasm/release-disk.mjs";
 import { run as runGuest } from "../../tools/wasm/run.mjs";
-import { traces } from "./traces.mjs";
+import { snapshotBytes, traces, traceSeeds, trialsPerSeed } from "./traces.mjs";
 
 async function run(kernel, image, options = {}) {
   const stats = options.stats ?? {};
@@ -148,7 +148,23 @@ try {
         assert.equal(await run(kernel, image, {
           args: ["ok"], jit, stats, write: (_, bytes) => chunks.push(bytes),
         }), 42, name);
-        assert.deepEqual(Buffer.concat(chunks), Buffer.from(reference, "latin1"), name);
+        const output = Buffer.concat(chunks);
+        const expected = Buffer.from(reference, "latin1");
+        assert.equal(output.length, expected.length, name);
+        if (name === "traces" && !output.equals(expected)) {
+          const offset = output.findIndex((byte, i) => byte !== expected[i]);
+          const snapshot = Math.floor(offset / snapshotBytes);
+          const seed = traceSeeds[Math.floor(snapshot / trialsPerSeed)];
+          const location = seed === undefined
+            ? `snapshot ${snapshot}`
+            : `seed 0x${seed.toString(16)}, trial ${snapshot % trialsPerSeed}`;
+          assert.equal(
+            output[offset],
+            expected[offset],
+            `${location}, byte ${offset % snapshotBytes}, jit=${jit}`,
+          );
+        }
+        assert.deepEqual(output, expected, name);
         if (jit && name !== "fp-edge") assert.ok(stats.compiledInstructions > 0, name);
         if (jit && name === "cache") assert.ok(stats.compiledInstructions > 50000);
         if (jit && name === "reuse") {
@@ -156,7 +172,10 @@ try {
           assert.ok(stats.syscalls > 4096 && stats.jitRevalidations < 10);
           assert.ok(stats.compiledInstructions > 100000);
         }
-        if (jit && name === "traces") assert.ok(stats.compiledInstructions > 700000);
+        if (jit && name === "traces") {
+          // Each generated 50-instruction loop should spend most iterations in the JIT.
+          assert.ok(stats.compiledInstructions > traceSeeds.length * trialsPerSeed * 50 * 700);
+        }
         if (name === "counted") {
           await assert.rejects(run(kernel, image, {
             args: ["zero"], jit, instructionLimit: 1000000,
