@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+enum { VIRTIO_NET_QUEUE_SIZE = 128 };
+
 struct virtio_net_stats {
   uint64_t rx_bytes;
   uint64_t rx_packets;

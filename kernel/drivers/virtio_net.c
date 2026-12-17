@@ -13,7 +13,7 @@ enum {
   VIRTIO_DEVICE_NET = 1,
   RX_QUEUE = 0,
   TX_QUEUE = 1,
-  QUEUE_SIZE = 128,
+  QUEUE_SIZE = VIRTIO_NET_QUEUE_SIZE,
   NET_HDR_SIZE = 12,
   FRAME_BUFFER_SIZE = 2048,
 };
@@ -87,7 +87,8 @@ bool virtio_net_init(uint64_t hhdm_offset) {
 
   enum virtio_features features = virtio_negotiate(mmio_base);
   if (features != VIRTIO_FEATURES_OK) {
-    kprintf("[kernel] virtio-net: %s\n", features == VIRTIO_VERSION_MISSING ? "VERSION_1 missing" : "features rejected");
+    kprintf("[kernel] virtio-net: %s\n",
+            features == VIRTIO_VERSION_MISSING ? "VERSION_1 missing" : "features rejected");
     return false;
   }
 

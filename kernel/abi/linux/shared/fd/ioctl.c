@@ -1,5 +1,6 @@
 #include "abi/linux/shared/usercopy.h"
 #include "drivers/serial.h"
+#include "drivers/virtio_net.h"
 #include "fs/notify.h"
 #include "handlers.h"
 #include "net/namespace.h"
@@ -32,6 +33,7 @@ enum {
   SIOCGIFFLAGS = 0x8913,
   SIOCSIFFLAGS = 0x8914,
   SIOCGIFINDEX = 0x8933,
+  SIOCGIFTXQLEN = 0x8942,
   TIOCGWINSZ = 0x5413,
   TIOCSWINSZ = 0x5414,
   TIOCGPGRP = 0x540F,
@@ -139,17 +141,17 @@ static int64_t interface_ioctl(uint64_t fd, uint32_t request, uint64_t arg) {
   bool lo = !__builtin_memcmp(name, "lo", 3);
   if (!lo && (file->net_ns || __builtin_memcmp(name, "eth0", 5))) { return -19; }
   uint64_t value = arg + sizeof(name);
-  if (request == SIOCGIFINDEX) {
-    int32_t index = lo ? 1 : 2;
+  if (request == SIOCGIFINDEX || request == SIOCGIFTXQLEN) {
+    int32_t index = request == SIOCGIFINDEX ? (lo ? 1 : 2) : (lo ? 0 : VIRTIO_NET_QUEUE_SIZE);
     return syscall_user_writable(value, sizeof(index)) &&
                vmm_copy_to_user(syscall_active_as(), value, &index, sizeof(index))
              ? 0
              : -EFAULT;
   }
-  if (!lo) { return -95; }
+  if (!lo && request != SIOCGIFFLAGS) { return -95; }
   struct net_namespace *ns = file->net_ns;
   constexpr uint16_t up = 1, loopback = 8, running = 64;
-  uint16_t flags = loopback | (!ns || ns->lo_up ? up | running : 0);
+  uint16_t flags = (lo ? loopback : 0x1002) | (!ns || ns->lo_up ? up | running : 0);
   if (request == SIOCGIFFLAGS) {
     return syscall_user_writable(value, sizeof(flags)) &&
                vmm_copy_to_user(syscall_active_as(), value, &flags, sizeof(flags))
@@ -171,7 +173,9 @@ static int64_t interface_ioctl(uint64_t fd, uint32_t request, uint64_t arg) {
 
 int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg) {
   uint32_t req = (uint32_t)request;
-  if (req == SIOCGIFINDEX || req == SIOCGIFFLAGS || req == SIOCSIFFLAGS) { return interface_ioctl(fd, req, arg); }
+  if (req == SIOCGIFTXQLEN || req == SIOCGIFINDEX || req == SIOCGIFFLAGS || req == SIOCSIFFLAGS) {
+    return interface_ioctl(fd, req, arg);
+  }
   if (req == TIOCGPTN) {
     struct open_file *file = fd_file(fd);
     if (file == NULL || !cell_pty_is_master(file)) { return -(int64_t)ENOTTY; }
