@@ -9,7 +9,19 @@
 #include "proc/thread.h"
 #include "proc/user_namespace.h"
 
-enum { ECHILD = 10, EFAULT = 14, WNOHANG = 1 };
+enum {
+  ECHILD = 10,
+  EFAULT = 14,
+  WNOHANG = 1,
+  WSTOPPED = 2,
+  WEXITED = 4,
+  WCONTINUED = 8,
+  WNOWAIT = 0x01000000,
+  P_ALL = 0,
+  P_PID = 1,
+  P_PGID = 2,
+  P_PIDFD = 3
+};
 
 static bool domain_has_running_thread(const struct domain *domain) {
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
@@ -26,7 +38,9 @@ void cell_reap_namespace_orphan(struct domain *child) {
   }
 }
 
-static bool matches(const struct domain *parent, int pid, int tid, int pgrp) {
+static bool matches(const struct domain *parent, const struct thread_wait *w, int tid, int pgrp) {
+  int pid = w->target;
+  if (w->child_group) { return pidns_local(pidns_active(parent), pgrp) == pid; }
   if (pid > 0) { return tid == pid; }
   if (pid == -1) { return true; }
   return pid ? pidns_local(pidns_active(parent), pgrp) == -(int64_t)pid : pgrp == parent->pgrp_id;
@@ -38,6 +52,7 @@ struct trace_target {
   struct trace_target *next;
   struct thread *task;
   int tid, pgrp, status;
+  uint32_t uid;
   struct resource_usage usage;
 };
 static struct object_pool targets;
@@ -94,6 +109,7 @@ static void finish_trace(struct thread *t, int status, bool exiting) {
       target->task = NULL;
       target->status = status;
       target->pgrp = t->domain->pgrp_id;
+      target->uid = t->domain->uid;
       target->usage = cell_process_usage(t->domain);
       cell_wake_child_waiters(tracer->id);
     }
@@ -122,45 +138,64 @@ void cell_trace_detach_all(struct domain *tracer) {
 }
 #endif
 
-static int write_wait_result(struct domain *parent, uint64_t status_addr, uint64_t usage_addr, int status,
+static int write_wait_result(struct domain *parent, const struct thread_wait *w, int pid, uint32_t uid, int status,
                              const struct resource_usage *usage) {
-  if (status_addr && (!cell_domain_ensure_user_range(parent, status_addr, sizeof(status), VMM_ACCESS_WRITE) ||
-                      !vmm_copy_to_user(cell_domain_as(parent), status_addr, &status, sizeof(status)))) {
+  uint64_t addr = w->child_status;
+  struct siginfo64 info = {0};
+  if (addr && w->child_waitid && pid) {
+    bool trapped = (status & 255) == 0x7f;
+    int signal = status & 127;
+    info.fields = (struct siginfo_fields64){.si_signo = 17,
+                                            .si_code = trapped  ? 4
+                                                       : signal ? 2
+                                                                : 1,
+                                            .sender = {pid, userns_visible(parent->user_ns, false, uid)},
+                                            .child_status = trapped || !signal ? status >> 8 : signal};
+    uint64_t times[] = {usage->user_us / 10000, usage->system_us / 10000};
+    static_assert(sizeof(info.fields) == 32);
+    __builtin_memcpy(info.pad, times, sizeof(times));
+  }
+  size_t size = w->child_waitid ? sizeof(info) : sizeof(status);
+  const void *result = w->child_waitid ? (const void *)&info : (const void *)&status;
+  if (addr && (!cell_domain_ensure_user_range(parent, addr, size, VMM_ACCESS_WRITE) ||
+               !vmm_copy_to_user(cell_domain_as(parent), addr, result, size))) {
     return -EFAULT;
   }
-  return usage_addr ? linux_write_rusage(parent, usage_addr, usage) : 0;
+  return w->child_usage && usage ? linux_write_rusage(parent, w->child_usage, usage) : 0;
 }
 
-static int reap(struct domain *parent, struct domain *child, uint64_t status_addr, uint64_t usage_addr) {
+static int reap(struct domain *parent, struct domain *child, const struct thread_wait *w) {
   int status = child->term_signal ? child->term_signal : (child->exit_status & 255) << 8;
   struct resource_usage usage = cell_process_usage(child);
   cell_merge_usage(&usage, &child->children_usage);
-  if (write_wait_result(parent, status_addr, usage_addr, status, &usage)) { return -EFAULT; }
-  cell_merge_usage(&parent->children_usage, &usage);
   int id = pidns_local(pidns_active(parent), child->id);
+  if (write_wait_result(parent, w, id, child->uid, status, &usage)) { return -EFAULT; }
+  if (w->child_options & WNOWAIT) { return id; }
+  cell_merge_usage(&parent->children_usage, &usage);
   cell_pidfd_reap(child);
   child->parent_id = 0;
   if (child != cell_current_domain_internal() && !domain_has_running_thread(child)) { cell_destroy_domain(child); }
   return id;
 }
 
-static int wait_result(struct domain *parent, int pid, uint64_t status_addr, uint64_t usage_addr) {
+static int wait_result(struct domain *parent, const struct thread_wait *w) {
   int result = -ECHILD;
   for (struct trace_target **link = &parent->tracees; *link; link = &(*link)->next) {
     struct trace_target *target = *link;
     struct thread *t = target->task;
     int tid = target->tid;
-    if (!matches(parent, pid, tid, t ? t->domain->pgrp_id : target->pgrp)) { continue; }
+    if (!matches(parent, w, tid, t ? t->domain->pgrp_id : target->pgrp)) { continue; }
     if (!t) {
-      if (write_wait_result(parent, status_addr, usage_addr, target->status, &target->usage)) { return -EFAULT; }
-      remove_target(link);
+      if (!(w->child_options & WEXITED)) { continue; }
+      if (write_wait_result(parent, w, tid, target->uid, target->status, &target->usage)) { return -EFAULT; }
+      if (!(w->child_options & WNOWAIT)) { remove_target(link); }
       return tid;
     }
     if (t->trace.status) {
       // Only the real parent's final reap updates RUSAGE_CHILDREN.
       struct resource_usage usage = cell_process_usage(t->domain);
-      if (write_wait_result(parent, status_addr, usage_addr, t->trace.status, &usage)) { return -EFAULT; }
-      t->trace.status = 0;
+      if (write_wait_result(parent, w, tid, t->domain->uid, t->trace.status, &usage)) { return -EFAULT; }
+      if (!(w->child_options & WNOWAIT)) { t->trace.status = 0; }
       return tid;
     }
     result = 0;
@@ -168,10 +203,13 @@ static int wait_result(struct domain *parent, int pid, uint64_t status_addr, uin
   for (size_t i = 0, limit = cell_domain_slot_limit(); i < limit; ++i) {
     struct domain *child = cell_domain_slot(i);
     if (!child->used || child->parent_id != parent->id ||
-        !matches(parent, pid, pidns_local(pidns_active(parent), child->id), child->pgrp_id)) {
+        !matches(parent, w, pidns_local(pidns_active(parent), child->id), child->pgrp_id)) {
       continue;
     }
-    if (child->zombie) { return reap(parent, child, status_addr, usage_addr); }
+    if (child->zombie) {
+      if (w->child_options & WEXITED) { return reap(parent, child, w); }
+      continue;
+    }
     result = 0;
   }
   return result;
@@ -183,10 +221,10 @@ void cell_wake_child_waiters(int parent_id) {
   while ((thread = cell_next_waiter(WAIT_CHILD, &cursor))) {
     if (thread->domain->id != parent_id || thread->wait.child_servicing) { continue; }
     thread->wait.child_servicing = true;
-    int result = wait_result(thread->domain, thread->wait.target, thread->wait.child_status, thread->wait.child_usage);
+    int result = wait_result(thread->domain, &thread->wait);
     thread->wait.child_servicing = false;
     if (result) {
-      cell_finish_wait(thread, result);
+      cell_finish_wait(thread, result > 0 && thread->wait.child_waitid ? 0 : result);
       smp_notify();
     }
   }
@@ -220,9 +258,55 @@ void cell_wake_parent_of(struct domain *child) {
 int cell_wait4_options(int pid, uint64_t status_addr, int options, uint64_t usage_addr, struct trap_frame *frame) {
   struct domain *parent = cell_current_domain_internal();
   if (!parent) { return -ECHILD; }
-  int result = wait_result(parent, pid, status_addr, usage_addr);
+  struct thread_wait w = {.reason = WAIT_CHILD,
+                          .target = pid,
+                          .child_status = status_addr,
+                          .child_usage = usage_addr,
+                          .child_options = WEXITED};
+  int result = wait_result(parent, &w);
   if (result || (options & WNOHANG)) { return result; }
-  return cell_block_current(
-    frame,
-    (struct thread_wait){.reason = WAIT_CHILD, .target = pid, .child_status = status_addr, .child_usage = usage_addr});
+  return cell_block_current(frame, w);
+}
+
+int cell_waitid(int which, int id, uint64_t info, unsigned options, uint64_t usage, struct trap_frame *frame) {
+  if (!(options & (WEXITED | WSTOPPED | WCONTINUED)) ||
+      (options & ~(unsigned)(WEXITED | WSTOPPED | WCONTINUED | WNOHANG | WNOWAIT | 0xe0000000u))) {
+    return -22;
+  }
+  struct domain *parent = cell_current_domain_internal();
+  struct thread_wait w = {.reason = WAIT_CHILD,
+                          .child_status = info,
+                          .child_usage = usage,
+                          .child_options = options,
+                          .child_waitid = true,
+                          .target = id};
+  bool nonblock = false;
+  switch (which) {
+  case P_ALL:
+    w.target = -1;
+    break;
+  case P_PID:
+    if (id <= 0) { return -22; }
+    break;
+  case P_PGID:
+    if (id < 0) { return -22; }
+    w.child_group = true;
+    if (!id) { w.target = pidns_self_view(parent->pgrp_id); }
+    break;
+  case P_PIDFD: {
+    struct open_file *file = cell_fd_file(id);
+    if (!file || file->type != OPEN_PIDFD) { return -9; }
+    w.target = pidns_self_view(file->pidfd.id);
+    if (!w.target) { return -ECHILD; }
+    nonblock = (file->flags & 04000) != 0;
+    break;
+  }
+  default:
+    return -22;
+  }
+  int result = wait_result(parent, &w);
+  if (result) { return result < 0 ? result : 0; }
+  if (options & WNOHANG) { return write_wait_result(parent, &w, 0, 0, 0, NULL); }
+  if (nonblock) { return -11; }
+  return cell_block_current(frame, w);
 }

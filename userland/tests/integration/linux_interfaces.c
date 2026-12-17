@@ -304,6 +304,9 @@ static int pidfd_lifetime(int by_signal) {
   ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == -1 && errno == EINVAL;
   timeout.tv_nsec = 0;
   ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 0;
+  siginfo_t info = {.si_pid = -1};
+  ok = ok && !waitid(P_PID, child, &info, WEXITED | WNOHANG) && !info.si_pid &&
+       syscall(SYS_waitid, 3, fd, &info, WEXITED, NULL) == -1 && errno == EAGAIN;
   close(fd);
   ok = ok && syscall(SYS_pidfd_send_signal, watch.fd, 0, NULL, 0) == 0 &&
        syscall(SYS_pidfd_send_signal, watch.fd, SIGTERM, NULL, 3) == -1 && errno == EINVAL;
@@ -312,6 +315,9 @@ static int pidfd_lifetime(int by_signal) {
   timeout.tv_sec = 2;
   ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 1 && ev.data.u64 == 77 &&
        ev.events == EPOLLIN && poll(&watch, 1, 0) == 1 && watch.revents == POLLIN;
+  ok = ok && syscall(SYS_waitid, 3, watch.fd, &info, WEXITED | WNOWAIT, NULL) == 0 && info.si_pid == child &&
+       info.si_signo == SIGCHLD && info.si_code == (by_signal ? CLD_KILLED : CLD_EXITED) &&
+       info.si_status == (by_signal ? SIGKILL : 17);
   int zombie = syscall(SYS_pidfd_open, child, 0);
   int status;
   int waited = waitpid(child, &status, 0);
@@ -331,6 +337,14 @@ static int pidfd_lifetime(int by_signal) {
 static int pidfds(void) {
   int ok = syscall(SYS_pidfd_open, 0, 0) == -1 && errno == EINVAL && syscall(SYS_pidfd_open, getpid(), 1) == -1 &&
            errno == EINVAL && pidfd_lifetime(0) && pidfd_lifetime(1);
+  pid_t child = fork();
+  if (!child) {
+    usleep(10000);
+    _exit(23);
+  }
+  siginfo_t info;
+  ok = ok && child > 0 && !waitid(P_PID, child, &info, WEXITED) && info.si_pid == child && info.si_status == 23 &&
+       waitpid(child, NULL, WNOHANG) == -1 && errno == ECHILD;
   printf("[spore] pidfd exit and reaping: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

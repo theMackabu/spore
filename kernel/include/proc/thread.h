@@ -93,7 +93,8 @@ struct thread_wait {
     };
     struct {
       uint64_t child_status, child_usage;
-      bool child_servicing;
+      unsigned child_options;
+      bool child_servicing, child_waitid, child_group;
     };
     struct {
       union {
