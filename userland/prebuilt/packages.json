@@ -757,6 +757,10 @@
     }
   ],
   "sources": {
+    "musl": {
+      "url": "https://distfiles.alpinelinux.org/distfiles/v3.21/musl-1.2.5.tar.gz",
+      "sha256": "a9a118bbe84d8764da0ea0d28b3ab3fae8477fc7e4085d90102b8596fc7c75e4"
+    },
     "strace": {
       "url": "https://strace.io/files/6.17/strace-6.17.tar.xz",
       "sha256": "0a7c7bedc7efc076f3242a0310af2ae63c292a36dd4236f079e88a93e98cb9c0"

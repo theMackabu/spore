@@ -1,3 +1,4 @@
+userland/usr/local/bin/musl/libc.so /lib/libc.so
 dir /sbin
 userland/tests/integration/integration /sbin/init
 userland/tests/integration/exec_child /bin/exec_child

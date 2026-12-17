@@ -3,7 +3,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -171,20 +171,7 @@ fn gcc_file(arch: crate::arch::Arch, name: &str) -> io::Result<PathBuf> {
     )))
 }
 fn install_musl(root: &Path) -> io::Result<()> {
-    let libc = gcc_file(crate::arch::Arch::Aarch64, "libc.so")?;
-    let ld = gcc_file(crate::arch::Arch::Aarch64, "ld-musl-aarch64.so.1")?;
-    let dest = root.join("lib/libc.so");
-    copy_file(&libc, &dest)?;
-    chmod(&dest, 0o755)?;
-    let a = fs::metadata(&ld)?;
-    let b = fs::metadata(&libc)?;
-    let dest = root.join("lib/ld-musl-aarch64.so.1");
-    if (a.dev(), a.ino()) == (b.dev(), b.ino()) {
-        put_link(Path::new("libc.so"), &dest)?;
-    } else {
-        copy_file(&ld, &dest)?;
-        chmod(&dest, 0o755)?;
-    }
+    put_link(Path::new("libc.so"), &root.join("lib/ld-musl-aarch64.so.1"))?;
     let headers = gcc_file(crate::arch::Arch::Aarch64, "include")?
         .join("../../../../../aarch64-unknown-linux-musl/sys-include")
         .canonicalize()?;

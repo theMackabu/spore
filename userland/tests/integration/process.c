@@ -180,6 +180,12 @@ static int exec_unlinked_alias(void) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
 
+static int scheduling_queries(void) {
+  struct sched_param param = {.sched_priority = 12};
+  return sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) && !param.sched_priority &&
+         sched_getscheduler(-1) == -1 && errno == EINVAL;
+}
+
 static int clone3_pidfd(void) {
   int pidfd = -1, reported = 0;
   struct {
@@ -264,8 +270,9 @@ int integration_exec_demo(void) {
   }
   int status = 0;
   pid_t got = waitpid(pid, &status, 0);
-  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && clone3_pidfd() &&
-           trace_child() && trace_creation(PTRACE_EVENT_FORK) && trace_creation(PTRACE_EVENT_VFORK);
+  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() &&
+           scheduling_queries() && clone3_pidfd() && trace_child() && trace_creation(PTRACE_EVENT_FORK) &&
+           trace_creation(PTRACE_EVENT_VFORK);
   printf("[spore] execve demo: child exit 42: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

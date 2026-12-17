@@ -1,0 +1,14 @@
+--- a/src/sched/sched_getscheduler.c
++++ b/src/sched/sched_getscheduler.c
+@@ -6,3 +6,3 @@
+ {
+-	return __syscall_ret(-ENOSYS);
++	return syscall(SYS_sched_getscheduler, pid);
+ }
+--- a/src/sched/sched_getparam.c
++++ b/src/sched/sched_getparam.c
+@@ -6,3 +6,3 @@
+ {
+-	return __syscall_ret(-ENOSYS);
++	return syscall(SYS_sched_getparam, pid, param);
+ }

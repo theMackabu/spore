@@ -136,7 +136,12 @@ fn main() {
     );
     link(&guest.join(suite).join("exec_child"), &[child], &[], false);
     let sources = spore_packages::catalog().sources;
-    for (port, name) in [("curl", "curl"), ("apk", "spm"), ("strace", "strace")] {
+    for (port, name) in [
+        ("curl", "curl"),
+        ("apk", "spm"),
+        ("strace", "strace"),
+        ("musl", "libc.so"),
+    ] {
         let src = Path::new("usr/local/bin").join(port);
         let dest = guest.join(&src);
         let mut build = Command::new(src.join("build.sh"));

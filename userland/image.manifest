@@ -1,3 +1,4 @@
+userland/usr/local/bin/musl/libc.so /lib/libc.so
 dir /home
 dir /root
 dir /etc/mycelium
