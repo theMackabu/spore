@@ -246,6 +246,11 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_TIMERFD_CREATE] = &&l_timerfd_create,
     [SYS_TIMERFD_SETTIME] = &&l_timerfd_settime,
     [SYS_TIMERFD_GETTIME] = &&l_timerfd_gettime,
+    [SYS_TIMER_CREATE] = &&l_timer_create,
+    [SYS_TIMER_GETTIME] = &&l_timer_gettime,
+    [SYS_TIMER_GETOVERRUN] = &&l_timer_getoverrun,
+    [SYS_TIMER_SETTIME] = &&l_timer_settime,
+    [SYS_TIMER_DELETE] = &&l_timer_delete,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -707,6 +712,16 @@ l_timerfd_settime:
   return sys_timerfd_settime((int)a0, (unsigned)a1, a2, a3);
 l_timerfd_gettime:
   return sys_timerfd_gettime((int)a0, a1);
+l_timer_create:
+  return sys_timer_create(a0, a1, a2);
+l_timer_gettime:
+  return sys_timer_gettime(a0, a1);
+l_timer_getoverrun:
+  return sys_timer_getoverrun(a0);
+l_timer_settime:
+  return sys_timer_settime(a0, a1, a2, a3);
+l_timer_delete:
+  return sys_timer_delete(a0);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

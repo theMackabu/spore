@@ -44,6 +44,8 @@ struct domain {
   uint64_t start_ticks;
   struct cpu_time cpu_time;
   struct resource_usage children_usage;
+  struct posix_timer *timers;
+  unsigned next_timer;
   uint64_t alarm_deadline;
   uint64_t alarm_interval;
   uint64_t previous_peak_rss;

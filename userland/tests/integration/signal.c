@@ -603,6 +603,29 @@ static int timed_wait_signal(void) {
   return ok;
 }
 
+static int posix_timers(void) {
+  sigset_t set, old;
+  sigemptyset(&set);
+  sigaddset(&set, SIGRTMIN);
+  if (sigprocmask(SIG_BLOCK, &set, &old)) { return 0; }
+  struct sigevent ev = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGRTMIN, .sigev_value.sival_int = 243};
+  struct itimerspec arm = {.it_value = {.tv_nsec = 1000000}, .it_interval = {.tv_nsec = 1000000}}, result;
+  timer_t timer;
+  struct timespec timeout = {.tv_sec = 1}, zero = {0};
+  siginfo_t info;
+  int ok = !timer_create(CLOCK_MONOTONIC, &ev, &timer) && !timer_settime(timer, 0, &arm, NULL);
+  usleep(30000);
+  ok = ok && !timer_gettime(timer, &result) && result.it_interval.tv_nsec == arm.it_interval.tv_nsec &&
+       !timer_settime(timer, 0, &(struct itimerspec){0}, NULL) && sigtimedwait(&set, &info, &timeout) == SIGRTMIN &&
+       info.si_code == SI_TIMER && info.si_value.sival_int == 243 && info.si_overrun > 0 &&
+       timer_getoverrun(timer) == info.si_overrun && sigtimedwait(&set, NULL, &zero) < 0 && errno == EAGAIN &&
+       !timer_delete(timer);
+  while (sigtimedwait(&set, NULL, &zero) > 0) {}
+  sigprocmask(SIG_SETMASK, &old, NULL);
+  printf("[spore] POSIX timer signal payload and overruns: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static int timer_descriptors(void) {
   int fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
   int ep = epoll_create1(0);
@@ -631,7 +654,7 @@ static int timer_descriptors(void) {
 
 int integration_signal_suite(void) {
   struct timespec timeout = {.tv_sec = 1};
-  return timer_descriptors() && queued_signals() && timed_wait_signal() && signalfd_child_exit() &&
+  return posix_timers() && timer_descriptors() && queued_signals() && timed_wait_signal() && signalfd_child_exit() &&
          parent_death_notification() && child_signal_notification() && vector_probe_fallback() &&
          absolute_sleep_regression() && interval_timer_regression() && signal_mask_regression() &&
          temporary_mask_regression() && thread_signal_suspend() && signal_altstack_regression() &&

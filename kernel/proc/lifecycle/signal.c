@@ -226,9 +226,19 @@ static struct thread *signal_target(struct domain *domain, int signal) {
 // coalesce, while each queued real-time signal retains its own sigval.
 int cell_post_signal(struct domain *d, struct thread *specific, struct siginfo_fields64 info) {
   int sig = info.si_signo;
+  if (info.si_code == -2) {
+    struct queued_signal *q = specific ? specific->queued_signals : d->queued_signals;
+    for (; q; q = q->next) {
+      if (q->info.si_code != -2 || q->info.sender.pid != info.sender.pid) { continue; }
+      uint64_t count = (uint64_t)q->info.sender.uid + info.sender.uid + 1;
+      q->info.sender.uid = count > INT32_MAX ? INT32_MAX : (uint32_t)count;
+      return 0;
+    }
+  }
   struct thread *t = specific ? specific : signal_target(d, sig);
   if (t &&
       (waiting_for(t, sig) || (!signal_is_blocked(t, sig) && t->running_cpu < 0 && t->wait.reason != WAIT_TRACE))) {
+    if (info.si_code == -2) { cell_timer_delivered(d, info.sender.pid, info.sender.uid); }
     deliver_signal(t, info);
     return 0;
   }
@@ -416,6 +426,7 @@ struct siginfo_fields64 cell_pending_signal_info(struct thread *thread, int sign
     struct queued_signal *item = *link;
     info = item->info;
     if (consume) {
+      if (info.si_code == -2) { cell_timer_delivered(domain, info.sender.pid, info.sender.uid); }
       *link = item->next;
       pool_free(&signal_pool, item);
       if (!*link || (*link)->info.si_signo != signal) {

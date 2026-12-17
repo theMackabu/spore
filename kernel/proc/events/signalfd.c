@@ -63,8 +63,10 @@ static int64_t read_pending(struct thread *t, struct open_file *file, uint64_t a
     struct siginfo_fields64 info = cell_pending_signal_info(t, signo, false);
     struct signalfd_info record = {.signo = signo,
                                    .code = info.si_code,
-                                   .pid = info.sender.pid,
-                                   .uid = info.sender.uid,
+                                   .pid = info.si_code == -2 ? 0 : info.sender.pid,
+                                   .uid = info.si_code == -2 ? 0 : info.sender.uid,
+                                   .tid = info.si_code == -2 ? info.sender.pid : 0,
+                                   .overrun = info.si_code == -2 ? info.sender.uid : 0,
                                    .error = info.si_errno,
                                    .status = info.si_code > 0 ? info.child_status : 0,
                                    .integer = info.si_code < 0 ? (int32_t)info.value : 0,

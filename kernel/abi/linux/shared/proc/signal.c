@@ -191,7 +191,7 @@ static int read_queued_info(uint64_t addr, int sig, bool require_match, struct s
     return -EFAULT;
   }
   if (require_match && info.fields.si_signo != sig) { return -EINVAL; }
-  if (info.fields.si_code >= 0 || info.fields.si_code == -6) { return -EPERM; }
+  if (info.fields.si_code >= 0 || info.fields.si_code == -6 || info.fields.si_code == -2) { return -EPERM; }
   *out = info.fields;
   out->si_signo = sig;
   return 0;

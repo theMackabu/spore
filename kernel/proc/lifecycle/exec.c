@@ -32,6 +32,7 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
       if (domain->refcount > 0) { --domain->refcount; }
     }
   }
+  cell_delete_timers(domain);
   cell_close_exec_fds(domain);
   cell_domain_set_mm(domain, new_mm);
   kmemset(domain->signal_actions, 0, sizeof(domain->signal_actions));
