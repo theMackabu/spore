@@ -149,6 +149,7 @@ int main(void) {
   assert((node.mode & 0170000u) == 0140000u);
   assert(ramfs_create(&fs, 0, "/tmp/d/a", 0644, &node));
   assert(ramfs_write(&fs, node.index, 0, "hello", 5) == 5);
+  assert(fs.mount_pages[RAMFS_MOUNT_TMP] == 1 && fs.mount_pages[RAMFS_MOUNT_RUN] == 0);
   assert(ramfs_chmod_node(&fs, node.index, 0600));
   assert(ramfs_refresh_node(&fs, node.index, &node));
   assert((node.mode & 07777u) == 0600);

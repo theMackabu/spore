@@ -92,6 +92,7 @@ struct ramfs {
   uint64_t next_ino;
   uint32_t device, refs, pins;
   uint64_t page_limit, pages_used;
+  uint64_t mount_pages[RAMFS_MOUNT_RUN + 1];
   bool nosuid, devpts;
   uint16_t pts_mode;
 };

@@ -383,7 +383,12 @@ static bool mount_stats(const struct vfs_mount *mount, struct vfs_fs_info *out) 
   case VFS_DEV_RUNFS:
     out->block_size = RAMFS_PAGE_SIZE;
     out->block_count = pmm_total_pages();
-    out->free_blocks = pmm_free_pages();
+    if (vfs_root_ramfs && (mount->device == VFS_DEV_TMPFS || mount->device == VFS_DEV_RUNFS)) {
+      enum ramfs_mount id = mount->device == VFS_DEV_RUNFS ? RAMFS_MOUNT_RUN : RAMFS_MOUNT_TMP;
+      out->free_blocks = out->block_count - vfs_root_ramfs->mount_pages[id];
+    } else {
+      out->free_blocks = pmm_free_pages();
+    }
     break;
   case VFS_DEV_BOOT:
     out->block_count = BOOT_IMAGE_BYTES / out->block_size;

@@ -100,10 +100,9 @@ static bool fill_statfs(struct linux_statfs64 *st, const struct vfs_node *node) 
   st->f_bsize = info.block_size;
   st->f_blocks = info.block_count;
   st->f_bfree = info.free_blocks;
-  if (node->backend == VFS_RAMFS && node->ramfs.fs->page_limit) {
-    st->f_blocks = node->ramfs.fs->page_limit;
+  if (node->backend == VFS_RAMFS && node->ramfs.fs && node->ramfs.fs->device) {
+    if (node->ramfs.fs->page_limit) { st->f_blocks = node->ramfs.fs->page_limit; }
     st->f_bfree = st->f_blocks - node->ramfs.fs->pages_used;
-    if (st->f_bfree > info.free_blocks) { st->f_bfree = info.free_blocks; }
   }
   st->f_bavail = st->f_bfree;
   st->f_files = info.inode_count;

@@ -80,6 +80,7 @@ static bool grow_backing_pages(void) {
 
 static void free_backing_slot(struct ramfs *fs, int slot) {
   --fs->pages_used;
+  --fs->mount_pages[backing_pages[slot].owner->mount];
   --backing_pages[slot].owner->allocated_pages;
   remove_backing_index(slot);
   table_free(backing_pages[slot].data, 1, RAMFS_PAGE_SIZE);
@@ -129,6 +130,7 @@ static int ensure_backing_page(struct ramfs *fs, int node, uint32_t file_page) {
   ramfs_inode_at(fs, node)->first_page = slot;
   insert_backing_index(slot);
   ++fs->pages_used;
+  ++fs->mount_pages[page->owner->mount];
   ++page->owner->allocated_pages;
   ++backing_page_used_count;
   return slot;
