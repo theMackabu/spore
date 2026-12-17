@@ -14,25 +14,17 @@ static const struct proc_entry {
   enum ramfs_device device;
   uint8_t type;
 } entries[] = {
-  {"stat", RAMFS_DEV_PROC_PID_STAT, VFS_DT_REG},
-  {"status", RAMFS_DEV_PROC_PID_STATUS, VFS_DT_REG},
-  {"environ", RAMFS_DEV_PROC_PID_ENVIRON, VFS_DT_REG},
-  {"auxv", RAMFS_DEV_PROC_PID_AUXV, VFS_DT_REG},
-  {"cmdline", RAMFS_DEV_PROC_PID_CMDLINE, VFS_DT_REG},
-  {"statm", RAMFS_DEV_PROC_PID_STATM, VFS_DT_REG},
-  {"comm", RAMFS_DEV_PROC_PID_COMM, VFS_DT_REG},
-  {"mounts", RAMFS_DEV_PROC_PID_MOUNTS, VFS_DT_REG},
-  {"mountinfo", RAMFS_DEV_PROC_PID_MOUNTINFO, VFS_DT_REG},
-  {"cwd", RAMFS_DEV_PROC_PID_CWD, VFS_DT_LNK},
-  {"exe", RAMFS_DEV_PROC_PID_EXE, VFS_DT_LNK},
-  {"uid_map", RAMFS_DEV_PROC_UID_MAP, VFS_DT_REG},
-  {"gid_map", RAMFS_DEV_PROC_GID_MAP, VFS_DT_REG},
-  {"setgroups", RAMFS_DEV_PROC_SETGROUPS, VFS_DT_REG},
-  {"ns", RAMFS_DEV_PROC_PID_NS, VFS_DT_DIR},
-  {"fdinfo", RAMFS_DEV_PROC_PID_FDINFO, VFS_DT_DIR},
-  {"root", RAMFS_DEV_PROC_PID_ROOT, VFS_DT_LNK},
-  {"fd", RAMFS_DEV_PROC_PID_FD, VFS_DT_DIR},
-  {"task", RAMFS_DEV_PROC_PID_TASK, VFS_DT_DIR},
+  {"stat", RAMFS_DEV_PROC_PID_STAT, VFS_DT_REG},       {"status", RAMFS_DEV_PROC_PID_STATUS, VFS_DT_REG},
+  {"environ", RAMFS_DEV_PROC_PID_ENVIRON, VFS_DT_REG}, {"auxv", RAMFS_DEV_PROC_PID_AUXV, VFS_DT_REG},
+  {"cmdline", RAMFS_DEV_PROC_PID_CMDLINE, VFS_DT_REG}, {"maps", RAMFS_DEV_PROC_PID_MAPS, VFS_DT_REG},
+  {"smaps", RAMFS_DEV_PROC_PID_SMAPS, VFS_DT_REG},     {"smaps_rollup", RAMFS_DEV_PROC_PID_ROLLUP, VFS_DT_REG},
+  {"statm", RAMFS_DEV_PROC_PID_STATM, VFS_DT_REG},     {"comm", RAMFS_DEV_PROC_PID_COMM, VFS_DT_REG},
+  {"mounts", RAMFS_DEV_PROC_PID_MOUNTS, VFS_DT_REG},   {"mountinfo", RAMFS_DEV_PROC_PID_MOUNTINFO, VFS_DT_REG},
+  {"cwd", RAMFS_DEV_PROC_PID_CWD, VFS_DT_LNK},         {"exe", RAMFS_DEV_PROC_PID_EXE, VFS_DT_LNK},
+  {"uid_map", RAMFS_DEV_PROC_UID_MAP, VFS_DT_REG},     {"gid_map", RAMFS_DEV_PROC_GID_MAP, VFS_DT_REG},
+  {"setgroups", RAMFS_DEV_PROC_SETGROUPS, VFS_DT_REG}, {"ns", RAMFS_DEV_PROC_PID_NS, VFS_DT_DIR},
+  {"fdinfo", RAMFS_DEV_PROC_PID_FDINFO, VFS_DT_DIR},   {"root", RAMFS_DEV_PROC_PID_ROOT, VFS_DT_LNK},
+  {"fd", RAMFS_DEV_PROC_PID_FD, VFS_DT_DIR},           {"task", RAMFS_DEV_PROC_PID_TASK, VFS_DT_DIR},
 };
 constexpr size_t ENTRY_COUNT = sizeof(entries) / sizeof(entries[0]);
 

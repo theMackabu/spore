@@ -1,6 +1,7 @@
 #pragma once
 
 #include "fs/vfs.h"
+#include "proc/limits.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -24,6 +25,7 @@ struct vma {
   uint64_t file_start;
   uint64_t file_offset;
   uint64_t file_size;
+  char path[CELL_PATH_MAX];
 };
 
 struct vma_list {
@@ -42,6 +44,7 @@ bool vma_find_aligned_gap(const struct vma_list *list, uint64_t start, uint64_t 
 bool vma_find_gap(const struct vma_list *list, uint64_t start, uint64_t limit, uint64_t len, uint64_t *out);
 bool vma_overlaps(const struct vma_list *list, uint64_t start, uint64_t end);
 bool vma_insert(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, uint32_t flags, enum vma_type type);
+void vma_name_file(struct vma_list *list, uint64_t address, const char *path);
 bool vma_insert_file(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, uint32_t flags,
                      const struct vfs_node *node, uint64_t file_start, uint64_t file_offset, uint64_t file_size,
                      bool shared_may_write);

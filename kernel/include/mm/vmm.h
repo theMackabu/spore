@@ -59,6 +59,10 @@ void vmm_protect_range(struct user_address_space *as, uint64_t start, uint64_t e
 typedef bool (*vmm_page_visitor)(void *ctx, uint64_t va, uint64_t pa);
 bool vmm_visit_detached(const struct user_address_space *as, uint64_t start, uint64_t end, vmm_page_visitor visit,
                         void *ctx);
+struct vmm_rss {
+  uint64_t resident, proportional_bytes, anonymous;
+};
+void vmm_count_rss(const struct user_address_space *as, uint64_t start, uint64_t end, struct vmm_rss *usage);
 size_t vmm_mapped_pages_in_range(const struct user_address_space *as, uint64_t start, uint64_t end);
 uint64_t vmm_user_to_phys(const struct user_address_space *as, uint64_t va);
 bool vmm_user_range_accessible(const struct user_address_space *as, uint64_t va, size_t len, enum vmm_access access);

@@ -627,6 +627,25 @@ bool vmm_visit_detached(const struct user_address_space *as, uint64_t start, uin
   return true;
 }
 
+void vmm_count_rss(const struct user_address_space *as, uint64_t start, uint64_t end, struct vmm_rss *usage) {
+  struct leaf_range range = leaf_range(start, end);
+  while (next_leaf_range(as, &range, 512)) {
+    for (size_t i = 0; i < range.count; ++i) {
+      uint64_t pte = range.ptes[i];
+      if (!(pte & PTE_VALID)) { continue; }
+      ++usage->resident;
+      unsigned refs = pmm_refcount(pte & PTE_ADDR_MASK);
+      // A cached page has one additional reference held by the cache itself.
+      if (pte & PTE_FILE_CACHE) {
+        if (refs) { --refs; }
+      } else {
+        ++usage->anonymous;
+      }
+      usage->proportional_bytes += PAGE_SIZE / (refs ? refs : 1);
+    }
+  }
+}
+
 size_t vmm_mapped_pages_in_range(const struct user_address_space *as, uint64_t start, uint64_t end) {
   size_t pages = 0;
   struct leaf_range range = leaf_range(start, end);

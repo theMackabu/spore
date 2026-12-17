@@ -22,6 +22,12 @@ enum elf_load_status elf_load_program(struct user_address_space *as, struct vma_
         !elf_map_image(vmas, &loader, INTERP_LOAD_BASE, &interp, NULL, 0) || interp.osabi == 9) {
       return ELF_BAD_INTERPRETER;
     }
+    for (size_t i = 0; i < vmas->count; ++i) {
+      const struct vma *v = vma_at(vmas, i);
+      if (v->type == VMA_FILE && v->file_node.ino == node.ino && v->file_node.dev_id == node.dev_id) {
+        vma_name_file(vmas, v->start, interp_path);
+      }
+    }
     out->runtime_entry = interp.entry;
     out->at_base = interp.load_base;
   }

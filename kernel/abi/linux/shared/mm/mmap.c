@@ -144,6 +144,7 @@ int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uin
     if (!cell_add_file_vma(base, end, prot_to_vmm(prot), (uint32_t)flags, &node, base, off, len, shared_may_write)) {
       return -(int64_t)ENOMEM;
     }
+    vma_name_file(cell_domain_vmas(cell_current_domain_internal()), base, cell_fd_file(fd)->path);
   }
   if (automatic || (!fixed && end > as->mmap_base)) { as->mmap_base = end; }
   return (int64_t)base;
@@ -186,8 +187,10 @@ static bool ranges_overlap(uint64_t a_start, uint64_t a_end, uint64_t b_start, u
 static bool add_mremap_vma(uint64_t start, uint64_t end, const struct vma *old_vma, uint64_t file_start,
                            uint64_t file_size) {
   if (old_vma->type == VMA_FILE) {
-    return cell_add_file_vma(start, end, old_vma->prot, old_vma->flags, &old_vma->file_node, file_start,
-                             old_vma->file_offset, file_size, old_vma->shared_may_write);
+    bool added = cell_add_file_vma(start, end, old_vma->prot, old_vma->flags, &old_vma->file_node, file_start,
+                                   old_vma->file_offset, file_size, old_vma->shared_may_write);
+    if (added) { vma_name_file(cell_domain_vmas(cell_current_domain_internal()), start, old_vma->path); }
+    return added;
   }
   return cell_add_vma_typed(start, end, old_vma->prot, old_vma->flags, old_vma->type);
 }

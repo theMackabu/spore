@@ -1,5 +1,6 @@
 #include "mm/vma.h"
 
+#include "lib/kstr.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
 #include "mm/vmm.h"
@@ -196,6 +197,13 @@ bool vma_insert(struct vma_list *list, uint64_t start, uint64_t end, uint32_t pr
                 enum vma_type type) {
   struct vma vma = {.start = start, .end = end, .prot = prot, .flags = flags, .type = type};
   return insert_mapping(list, &vma);
+}
+
+void vma_name_file(struct vma_list *list, uint64_t address, const char *path) {
+  size_t i = vma_first_ending_after(list, address);
+  if (i == list->count) { return; }
+  struct vma *v = slot_at(list, i);
+  if (v->type == VMA_FILE && v->start <= address) { copy_cstr(v->path, sizeof(v->path), path); }
 }
 
 bool vma_insert_file(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, uint32_t flags,

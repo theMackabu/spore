@@ -54,6 +54,10 @@ bool pmm_share_page(uint64_t pa) {
   return true;
 }
 
+uint16_t pmm_refcount(uint64_t pa) {
+  return refs[page_index(pa)];
+}
+
 bool pmm_is_last_ref(uint64_t pa) {
   return refs[page_index(pa)] == 1;
 }
