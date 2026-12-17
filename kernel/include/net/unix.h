@@ -10,13 +10,22 @@ struct open_file;
 struct pipe_obj;
 struct unix_rights;
 
+struct unix_name {
+  uint8_t len;
+  char bytes[109];
+};
+struct open_file *unix_abstract_find(const struct open_file *file, const struct unix_name *name);
+int unix_abstract_bind(struct open_file *file, struct unix_name name);
+bool unix_copy_name(struct domain *domain, const struct unix_name *name, uint64_t addr, uint64_t addrlen);
+
 constexpr uint8_t UNIX_DGRAM_PROTOCOL = 255;
 int unix_dgram_init(struct open_file *file);
 void unix_dgram_close(struct open_file *file);
 int unix_dgram_bind(struct open_file *file, const char *path, const char *name);
-const char *unix_dgram_name(const struct open_file *file, bool peer);
-int unix_dgram_connect(struct open_file *file, const struct vfs_node *node);
-int64_t unix_dgram_send(struct open_file *file, const struct vfs_node *node, const void *data, size_t len);
+const struct unix_name *unix_dgram_name(const struct open_file *file, bool peer);
+int unix_dgram_connect(struct open_file *file, const struct vfs_node *node, struct open_file *peer);
+int64_t unix_dgram_send(struct open_file *file, const struct vfs_node *node, struct open_file *peer, const void *data,
+                        size_t len);
 
 constexpr unsigned UNIX_MAX_RIGHTS = 253;
 

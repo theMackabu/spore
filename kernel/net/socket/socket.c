@@ -67,7 +67,7 @@ int cell_socket_poll_events(const struct open_file *file, int events) {
 
 static struct open_file *sockets;
 
-const struct open_file *socket_first(void) {
+struct open_file *socket_first(void) {
   return sockets;
 }
 

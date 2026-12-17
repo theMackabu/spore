@@ -284,7 +284,9 @@ static void diag_unix(struct dump *d, const struct diag_dump *q, const struct op
            state,      0,
            f->file_id, {f->file_id, f->file_id >> 32}};
   message(d, SOCK_DIAG_BY_FAMILY, &msg, sizeof(msg));
-  if ((q->show & 1) && f->path[0]) { attribute(d, start, UNIX_DIAG_NAME, f->path, kstrlen(f->path) + 1); }
+  if ((q->show & 1) && f->unix_local.len) {
+    attribute(d, start, UNIX_DIAG_NAME, f->unix_local.bytes, f->unix_local.len);
+  }
   if (q->show & 16) {
     uint32_t queue[2] = {listening ? f->unix_pending_count
                          : dgram   ? f->dgram_rx_bytes

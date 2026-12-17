@@ -66,11 +66,11 @@ struct socket_datagram {
   uint32_t ip;
   uint16_t port, len;
   uint8_t ttl;
-  char unix_name[109];
+  struct unix_name unix_name;
   uint8_t data[CELL_DGRAM_RX_CAP];
 };
 
-bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const char *name,
+bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
                      const void *data, size_t len);
 bool dgram_push_rx(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const void *data, size_t len);
 void dgram_clear_rx(struct open_file *file);
@@ -93,4 +93,4 @@ void tcp_timer_tick(uint64_t now_ticks);
 uint16_t net_bswap16(uint16_t v);
 uint32_t socket_effective_buffer(const struct open_file *file, bool receive);
 uint8_t socket_effective_ttl(const struct open_file *file);
-int take_pending_unix(struct domain *domain, struct open_file *listener, int flags);
+int take_pending_unix(struct domain *domain, struct open_file *listener, int flags, uint64_t addr, uint64_t addrlen);

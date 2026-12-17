@@ -32,7 +32,7 @@ void dgram_clear_rx(struct open_file *file) {
   file->dgram_rx_spare = NULL;
 }
 
-bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const char *name,
+bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
                      const void *data, size_t len) {
   if (file->dgram_rx_count >= CELL_DGRAM_RX_QUEUE_CAP) { return false; }
   if (len > CELL_DGRAM_RX_CAP) { len = CELL_DGRAM_RX_CAP; }
@@ -48,7 +48,7 @@ bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t 
   }
   packet->next = NULL;
   packet->ip = ip;
-  if (name) { copy_cstr(packet->unix_name, sizeof(packet->unix_name), name); }
+  if (name) { packet->unix_name = *name; }
   packet->ttl = ttl;
   packet->port = port;
   packet->len = len;
@@ -76,16 +76,10 @@ static bool dgram_copy_source_to_domain(struct domain *domain, const struct open
   uint32_t size;
   if (!addrlen || !vmm_copy_from_user(as, &size, addrlen, sizeof(size))) { return false; }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL) {
-    struct {
-      uint16_t family;
-      char name[109];
-    } source = {.family = 1};
-    size_t n = kstrlen(file->dgram_rx_head->unix_name);
-    kmemcpy(source.name, file->dgram_rx_head->unix_name, n);
-    uint32_t actual = n ? 2 + n + 1 : 0;
-    if (size > actual) { size = actual; }
-    return (!size || vmm_copy_to_user(as, addr, &source, size)) &&
-           vmm_copy_to_user(as, addrlen, &actual, sizeof(actual));
+    const struct unix_name *name = &file->dgram_rx_head->unix_name;
+    if (name->len) { return unix_copy_name(domain, name, addr, addrlen); }
+    uint32_t empty = 0;
+    return vmm_copy_to_user(as, addrlen, &empty, sizeof(empty));
   }
   struct sockaddr_in_cell sa = {.sin_family = 2, .sin_port = net_bswap16(src_port), .sin_addr = src_ip};
   struct route_address nl = {.family = ROUTE_FAMILY};

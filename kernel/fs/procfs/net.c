@@ -21,9 +21,13 @@ static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum
     proc_append_str(buf, cap, &n, datagram ? "0002 " : "0001 ");
     proc_append_str(buf, cap, &n, (!datagram && f->unix_connected) ? "03 " : "01 ");
     proc_append_u64(buf, cap, &n, f->file_id);
-    if (f->path[0]) {
+    const struct unix_name *name = &f->unix_local;
+    if (name->len) {
       proc_append_char(buf, cap, &n, ' ');
-      proc_append_str(buf, cap, &n, f->path);
+      size_t len = name->len - (name->bytes[0] != 0);
+      for (size_t i = 0; i < len; ++i) {
+        proc_append_char(buf, cap, &n, name->bytes[i] ? name->bytes[i] : '@');
+      }
     }
     proc_append_char(buf, cap, &n, '\n');
     return n;

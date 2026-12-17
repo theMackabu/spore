@@ -4,6 +4,7 @@
 #include "fs/vfs.h"
 #include "io_uring/ring.h"
 #include "net/route.h"
+#include "net/unix.h"
 #include "proc/limits.h"
 
 #include <stdbool.h>
@@ -74,6 +75,7 @@ struct open_file {
       struct diag_dump diag;
       uint32_t route_pid;
       uint64_t unix_dgram_id, unix_dgram_peer;
+      struct unix_name unix_local;
       struct open_file *family_next;
       uint16_t socket_waiters;
       bool so_reuseaddr;
@@ -97,6 +99,7 @@ struct open_file {
       union {
         struct {
           bool unix_connected;
+          struct unix_name unix_peer;
           struct pipe_obj *unix_rx_pipe;
           struct pipe_obj *unix_tx_pipe;
           int unix_owner_pid;

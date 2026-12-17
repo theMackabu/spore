@@ -15,7 +15,9 @@ static void wake_socket_timeout_waiters(uint64_t now_ticks) {
 }
 
 int64_t cell_resume_socket_io(struct open_file *file, struct domain *domain, const struct thread_wait *wait) {
-  if (file->type == OPEN_UNIX_LISTENER) { return take_pending_unix(domain, file, wait->socket_accept_flags); }
+  if (file->type == OPEN_UNIX_LISTENER) {
+    return take_pending_unix(domain, file, wait->socket_accept_flags, wait->socket_addr, wait->socket_addrlen);
+  }
   if (wait->write) {
     return wait->socket_msg ? socket_sendmsg_tcp_from_domain(domain, file, wait->socket_msg_addr)
                             : cell_socket_tcp_write_from_domain(domain, file, wait->buf, wait->len);

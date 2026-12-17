@@ -167,7 +167,43 @@ static int unix_sequenced_packets(void) {
   return ok;
 }
 
+static int abstract_names(int type) {
+  struct sockaddr_un a = {.sun_family = AF_UNIX, .sun_path = "\0ab\0cd"};
+  struct sockaddr_un b = a, out;
+  socklen_t len = 8, size = sizeof(out);
+  int server = socket(AF_UNIX, type | SOCK_NONBLOCK, 0);
+  int client = socket(AF_UNIX, type | SOCK_NONBLOCK, 0);
+  int other = socket(AF_UNIX, type, 0);
+  int ok = server >= 0 && client >= 0 && other >= 0 && !bind(server, (void *)&a, len) &&
+           bind(other, (void *)&a, len) == -1 && errno == EADDRINUSE && !bind(client, (void *)&b, len - 1);
+  if (type == SOCK_STREAM) { ok = ok && !listen(server, 1); }
+  ok = ok && !connect(client, (void *)&a, len) && !getpeername(client, (void *)&out, &size) && size == len &&
+       !memcmp(&a, &out, len) && send(client, "a", 1, 0) == 1;
+  size = sizeof(out);
+  char data;
+  if (type == SOCK_STREAM) {
+    int peer = accept(server, (void *)&out, &size);
+    ok = ok && peer >= 0 && read(peer, &data, 1) == 1;
+    if (peer >= 0) { close(peer); }
+  } else {
+    ok = ok && recvfrom(server, &data, 1, 0, (void *)&out, &size) == 1;
+  }
+  ok = ok && data == 'a' && size == len - 1 && !memcmp(&out, &b, size);
+  close(server);
+  ok = ok && !bind(other, (void *)&a, len);
+  close(other);
+  close(client);
+  int automatic = socket(AF_UNIX, type, 0);
+  size = sizeof(out);
+  ok = ok && automatic >= 0 && !bind(automatic, (void *)&a, sizeof(a.sun_family)) &&
+       !getsockname(automatic, (void *)&out, &size) && size == 8 && !out.sun_path[0] && out.sun_path[1];
+  if (automatic >= 0) { close(automatic); }
+  printf("[spore] abstract Unix socket type %d: %s\n", type, ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_unix_suite(void) {
-  return unix_sequenced_packets() && unix_listener_names() && unix_peer_close_poll_regression() &&
-         unix_rights_regression() && unix_rights_lifetime();
+  return abstract_names(SOCK_STREAM) && abstract_names(SOCK_DGRAM) && unix_sequenced_packets() &&
+         unix_listener_names() && unix_peer_close_poll_regression() && unix_rights_regression() &&
+         unix_rights_lifetime();
 }

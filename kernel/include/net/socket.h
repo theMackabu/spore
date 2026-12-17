@@ -25,7 +25,7 @@ struct cell_peer_cred {
 
 void socket_register(struct open_file *file, uint32_t uid);
 void socket_unregister(struct open_file *file);
-const struct open_file *socket_first(void);
+struct open_file *socket_first(void);
 uint32_t tcp_rx_available(const struct open_file *file);
 // Linux tcp_info prefix through tcpi_total_retrans. Later fields are
 // omitted so readers can use the returned length to detect support.
@@ -80,8 +80,8 @@ int64_t cell_fd_socket_sendmsg(int fd, uint64_t msg_addr, bool dontwait, struct 
 int64_t cell_fd_socket_recvmsg(int fd, uint64_t msg_addr, uint32_t flags, bool dontwait, struct trap_frame *frame);
 int cell_fd_unix_bind(int fd, const char *path);
 int cell_fd_unix_listen(int fd, int backlog);
-int cell_fd_unix_accept(int fd, int flags, struct trap_frame *frame);
-int cell_fd_unix_connect(int fd, const char *path);
+int cell_fd_unix_accept(int fd, uint64_t addr, uint64_t addrlen, int flags, struct trap_frame *frame);
+int cell_fd_unix_connect(int fd, const char *path, struct open_file *listener);
 bool cell_fd_unix_peer_cred(int fd, struct cell_peer_cred *out);
 bool cell_net_deliver_udp(struct net_namespace *ns, uint32_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
                           const void *payload, size_t len);

@@ -8,6 +8,7 @@
 #include "net/route.h"
 #include "net/socket.h"
 #include "net/unix.h"
+#include "proc/domain.h"
 #include "proc/fd.h"
 #include "proc/io.h"
 #include "proc/policy.h"
@@ -46,18 +47,16 @@ static bool copy_sockaddr_family(uint64_t addr, uint64_t len, uint16_t *family) 
   return vmm_copy_from_user(syscall_active_as(), family, addr, sizeof(*family));
 }
 
-static int unix_socket_path(uint64_t addr, uint64_t len, char path[CELL_PATH_MAX], char *bound_name) {
+static int unix_address(uint64_t addr, uint64_t len, char path[CELL_PATH_MAX], struct unix_name *name) {
   struct sockaddr_un64 sa = {0};
   if (len < 3 || len > sizeof(sa)) { return -EINVAL; }
-  if (!addr || !syscall_user_readable(addr, len) || !vmm_copy_from_user(syscall_active_as(), &sa, addr, len)) {
-    return -EFAULT;
-  }
-  if (sa.sun_family != AF_UNIX || !sa.sun_path[0]) { return -EINVAL; }
-  char name[sizeof(sa.sun_path) + 1];
-  kmemcpy(name, sa.sun_path, sizeof(sa.sun_path));
-  name[sizeof(sa.sun_path)] = 0;
-  if (bound_name) { kmemcpy(bound_name, name, sizeof(name)); }
-  return (int)syscall_resolve_path_at(AT_FDCWD, name, path, CELL_PATH_MAX);
+  if (!syscall_user_readable(addr, len) || !vmm_copy_from_user(syscall_active_as(), &sa, addr, len)) { return -EFAULT; }
+  if (sa.sun_family != AF_UNIX) { return -EINVAL; }
+  *name = (struct unix_name){.len = len - 2};
+  kmemcpy(name->bytes, sa.sun_path, name->len);
+  if (!name->bytes[0]) { return 0; }
+  name->len = kstrlen(name->bytes) + 1;
+  return (int)syscall_resolve_path_at(AT_FDCWD, name->bytes, path, CELL_PATH_MAX);
 }
 
 static int finish_socket_fd(int fd, uint64_t type) {
@@ -133,13 +132,20 @@ int64_t sys_bind(uint64_t fd, uint64_t addr, uint64_t len) {
     return route_bind(file, sa);
   }
   if (family == AF_UNIX) {
-    char path[CELL_PATH_MAX], name[109];
-    int rc = unix_socket_path(addr, len, path, name);
-    if (!rc) { rc = syscall_may_change_entry(path, false); }
-    if (!rc && file && file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL) {
-      return unix_dgram_bind(file, path, name);
-    }
-    return rc ? rc : cell_fd_unix_bind((int)fd, path);
+    if (!file) { return -EBADF; }
+    if (len == sizeof(family)) { return unix_abstract_bind(file, (struct unix_name){0}); }
+    char path[CELL_PATH_MAX];
+    struct unix_name name;
+    int rc = unix_address(addr, len, path, &name);
+    if (rc) { return rc; }
+    if (!name.bytes[0]) { return unix_abstract_bind(file, name); }
+    rc = syscall_may_change_entry(path, false);
+    if (rc) { return rc; }
+    rc = file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL
+           ? unix_dgram_bind(file, path, name.bytes)
+           : cell_fd_unix_bind((int)fd, path);
+    if (!rc) { file->unix_local = name; }
+    return rc;
   }
   struct sockaddr_in64 sa;
   if (!linux_copy_sockaddr_in(addr, len, &sa)) { return -(int64_t)EINVAL; }
@@ -167,15 +173,25 @@ int64_t sys_connect(struct trap_frame *frame, uint64_t fd, uint64_t addr, uint64
   }
   if (family == AF_UNIX) {
     char path[CELL_PATH_MAX];
-    int rc = unix_socket_path(addr, len, path, NULL);
-    if (!rc) { rc = syscall_follow_final_links(path); }
+    struct unix_name name;
+    int rc = unix_address(addr, len, path, &name);
+    if (rc) { return rc; }
     struct open_file *file = cell_fd_file(fd);
+    if (!file) { return -EBADF; }
+    if (!name.bytes[0]) {
+      bool dgram = file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL;
+      if (!dgram && file->type != OPEN_UNIX_STREAM) { return -EINVAL; }
+      struct open_file *peer = unix_abstract_find(file, &name);
+      if (!peer) { return -111; }
+      return dgram ? unix_dgram_connect(file, NULL, peer) : cell_fd_unix_connect(fd, NULL, peer);
+    }
+    rc = syscall_follow_final_links(path);
     if (!rc && file && file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL) {
       struct vfs_node node;
       if (!vfs_lookup(path, &node)) { return -2; }
-      return syscall_node_access_allowed(&node, 2) ? unix_dgram_connect(file, &node) : -13;
+      return syscall_node_access_allowed(&node, 2) ? unix_dgram_connect(file, &node, NULL) : -13;
     }
-    return rc ? rc : cell_fd_unix_connect((int)fd, path);
+    return rc ? rc : cell_fd_unix_connect((int)fd, path, NULL);
   }
   struct sockaddr_in64 sa;
   if (!linux_copy_sockaddr_in(addr, len, &sa)) { return -(int64_t)EINVAL; }
@@ -195,7 +211,7 @@ int64_t sys_listen(uint64_t fd, uint64_t backlog) {
 int64_t sys_accept4(struct trap_frame *frame, uint64_t fd, uint64_t addr, uint64_t addrlen, uint64_t flags) {
   if ((flags & ~(uint64_t)(O_NONBLOCK | O_CLOEXEC)) != 0) { return -(int64_t)EINVAL; }
   int rc = cell_fd_tcp_accept((int)fd, addr, addrlen, (int)flags, frame);
-  if (rc == -EBADF) { rc = cell_fd_unix_accept((int)fd, (int)flags, frame); }
+  if (rc == -EBADF) { rc = cell_fd_unix_accept((int)fd, addr, addrlen, (int)flags, frame); }
   return rc == CELL_SWITCHED ? CELL_SWITCHED : (int64_t)rc;
 }
 
@@ -204,12 +220,17 @@ int64_t linux_send_datagram(int fd, const void *buf, size_t len, uint64_t addr, 
   if (!file || file->type != OPEN_SOCKET) { return -EBADF; }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL && addr) {
     char path[CELL_PATH_MAX];
-    int rc = unix_socket_path(addr, addrlen, path, NULL);
+    struct unix_name name;
+    int rc = unix_address(addr, addrlen, path, &name);
     if (rc) { return rc; }
+    if (!name.bytes[0]) {
+      struct open_file *peer = unix_abstract_find(file, &name);
+      return peer ? unix_dgram_send(file, NULL, peer, buf, len) : -111;
+    }
     struct vfs_node dest;
     if (!vfs_lookup(path, &dest)) { return -2; }
     if (!syscall_node_access_allowed(&dest, 2)) { return -13; }
-    return unix_dgram_send(file, &dest, buf, len);
+    return unix_dgram_send(file, &dest, NULL, buf, len);
   }
   struct sockaddr_in64 sa = {0};
   if (addr && file->socket_proto == ROUTE_PROTOCOL) {
@@ -253,23 +274,22 @@ int64_t sys_recvfrom(struct trap_frame *frame, uint64_t fd, uint64_t buf, uint64
 int64_t sys_socket_name(uint64_t fd, uint64_t addr, uint64_t addrlen, bool peer) {
   if (addr == 0 || addrlen == 0 || !syscall_user_writable(addrlen, sizeof(uint32_t))) { return -(int64_t)EFAULT; }
   struct open_file *file = cell_fd_file(fd);
-  if (file && file->type == OPEN_SOCKET &&
-      (file->socket_proto == ROUTE_PROTOCOL || file->socket_proto == UNIX_DGRAM_PROTOCOL)) {
+  if (!file) { return -EBADF; }
+  if (file->type == OPEN_UNIX_STREAM || file->type == OPEN_UNIX_LISTENER ||
+      (file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL)) {
+    const struct unix_name *name = &file->unix_local;
+    if (file->type == OPEN_SOCKET) {
+      name = unix_dgram_name(file, peer);
+    } else if (peer) {
+      name = file->unix_connected ? &file->unix_peer : NULL;
+    }
+    if (!name) { return -ENOTCONN; }
+    return unix_copy_name(cell_current_domain_internal(), name, addr, addrlen) ? 0 : -EFAULT;
+  }
+  if (file->type == OPEN_SOCKET && file->socket_proto == ROUTE_PROTOCOL) {
     struct route_address nl = {.family = ROUTE_FAMILY, .port = peer ? 0 : file->route_pid};
-    struct {
-      uint16_t family;
-      char path[109];
-    } un = {.family = AF_UNIX};
     const void *result = &nl;
     uint32_t size, actual = sizeof(nl);
-    if (file->socket_proto == UNIX_DGRAM_PROTOCOL) {
-      const char *name = unix_dgram_name(file, peer);
-      if (!name) { return -ENOTCONN; }
-      size_t n = kstrlen(name);
-      kmemcpy(un.path, name, n + 1);
-      actual = 2 + (n ? n + 1 : 0);
-      result = &un;
-    }
     if (!vmm_copy_from_user(syscall_active_as(), &size, addrlen, sizeof(size))) { return -EFAULT; }
     if (size > actual) { size = actual; }
     return syscall_user_writable(addr, size) && vmm_copy_to_user(syscall_active_as(), addr, result, size) &&

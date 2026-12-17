@@ -1,6 +1,7 @@
 #include "internal.h"
 
 #include "fs/vfs.h"
+#include "lib/mem.h"
 #include "net/unix.h"
 #include "proc/domain.h"
 #include "proc/epoll.h"
@@ -15,6 +16,59 @@ enum {
 };
 
 static struct open_file *listeners[32];
+
+// Abstract names are counted bytes, including the initial NUL. Only the
+// original bound socket owns the name, never an accepted connection.
+struct open_file *unix_abstract_find(const struct open_file *file, const struct unix_name *name) {
+  bool datagram = file->type == OPEN_SOCKET;
+  for (struct open_file *it = socket_first(); it; it = it->proc_next) {
+    if (it->net_ns != file->net_ns || it->unix_local.len != name->len) { continue; }
+    if (datagram ? (it->type != OPEN_SOCKET || it->socket_proto != UNIX_DGRAM_PROTOCOL)
+                 : (it->type == OPEN_SOCKET || !it->unix_bound)) {
+      continue;
+    }
+    if (!kmemcmp(it->unix_local.bytes, name->bytes, name->len)) { return it; }
+  }
+  return NULL;
+}
+
+int unix_abstract_bind(struct open_file *file, struct unix_name name) {
+  bool datagram = file->type == OPEN_SOCKET && file->socket_proto == UNIX_DGRAM_PROTOCOL;
+  if ((!datagram && file->type != OPEN_UNIX_STREAM) || file->unix_local.len) { return -EINVAL; }
+  if (!name.len) {
+    static uint32_t next;
+    name.len = 6;
+    do {
+      uint32_t id = next++;
+      for (unsigned i = 0; i < 5; ++i) {
+        name.bytes[5 - i] = "0123456789abcdef"[(id >> (4 * i)) & 15];
+      }
+    } while (unix_abstract_find(file, &name));
+  } else if (unix_abstract_find(file, &name)) {
+    return -EADDRINUSE;
+  }
+  file->unix_local = name;
+  if (!datagram) { file->unix_bound = true; }
+  return 0;
+}
+
+bool unix_copy_name(struct domain *domain, const struct unix_name *name, uint64_t addr, uint64_t addrlen) {
+  struct {
+    uint16_t family;
+    char bytes[109];
+  } out = {.family = 1};
+  uint32_t size, actual = 2 + name->len;
+  kmemcpy(out.bytes, name->bytes, name->len);
+  struct user_address_space *as = cell_domain_as(domain);
+  if (!cell_domain_ensure_user_range(domain, addrlen, sizeof(size), VMM_ACCESS_WRITE) ||
+      !vmm_copy_from_user(as, &size, addrlen, sizeof(size)) || (int32_t)size < 0) {
+    return false;
+  }
+  if (size > actual) { size = actual; }
+  return (!size || (cell_domain_ensure_user_range(domain, addr, size, VMM_ACCESS_WRITE) &&
+                    vmm_copy_to_user(as, addr, &out, size))) &&
+         vmm_copy_to_user(as, addrlen, &actual, sizeof(actual));
+}
 
 static struct open_file **listener_bucket(const struct vfs_node *node) {
   return &listeners[node->ino % (sizeof(listeners) / sizeof(*listeners))];
@@ -128,7 +182,7 @@ void cell_unix_release_file(struct open_file *file) {
   unix_untrack_socket(file);
   netns_release(file->net_ns);
   if (file->type == OPEN_UNIX_LISTENER) {
-    socket_index_remove(listener_bucket(&file->node), file);
+    if (file->node.ino) { socket_index_remove(listener_bucket(&file->node), file); }
     while (file->unix_pending_head) {
       cell_release_open_file(take_head(file));
     }
@@ -138,7 +192,7 @@ void cell_unix_release_file(struct open_file *file) {
     cell_pipe_drop_writer(file->unix_tx_pipe);
     cell_pipe_notify();
   }
-  if (file->unix_bound) { vfs_release_node(&file->node); }
+  if (file->unix_bound && file->node.ino) { vfs_release_node(&file->node); }
 }
 
 int cell_fd_unix_bind(int fd, const char *path) {
@@ -164,41 +218,44 @@ int cell_fd_unix_listen(int fd, int backlog) {
   if (!file || !file->unix_bound || file->unix_connected) { return -EINVAL; }
   if (file->type != OPEN_UNIX_LISTENER) {
     file->type = OPEN_UNIX_LISTENER;
-    socket_index_insert(listener_bucket(&file->node), file);
+    if (file->node.ino) { socket_index_insert(listener_bucket(&file->node), file); }
   }
   file->unix_backlog = backlog <= 0 ? 1 : (uint16_t)(backlog > MAX_OPEN_FILES ? MAX_OPEN_FILES : backlog);
   return 0;
 }
 
-int take_pending_unix(struct domain *domain, struct open_file *listener, int flags) {
+int take_pending_unix(struct domain *domain, struct open_file *listener, int flags, uint64_t addr, uint64_t addrlen) {
   if (!listener->unix_pending_head) { return -EAGAIN; }
   int fd = cell_find_free_fd(domain, 0);
   if (fd < 0) { return fd; }
+  if (addr && !unix_copy_name(domain, &listener->unix_pending_head->unix_peer, addr, addrlen)) { return -EFAULT; }
   struct open_file *server = take_head(listener);
   server->flags |= flags & CELL_O_NONBLOCK;
   cell_assign_fd(domain, fd, server, flags & CELL_O_CLOEXEC);
   return fd;
 }
 
-int cell_fd_unix_accept(int fd, int flags, struct trap_frame *frame) {
+int cell_fd_unix_accept(int fd, uint64_t addr, uint64_t addrlen, int flags, struct trap_frame *frame) {
   struct domain *domain = cell_current_domain_internal();
   struct open_file *listener = unix_file_for_fd(domain, fd);
   if (listener == NULL || listener->type != OPEN_UNIX_LISTENER) { return -9; }
-  int accepted = take_pending_unix(domain, listener, flags);
+  int accepted = take_pending_unix(domain, listener, flags, addr, addrlen);
   if (accepted != -EAGAIN) { return accepted; }
   if ((listener->flags & CELL_O_NONBLOCK) != 0 || frame == NULL) { return -EAGAIN; }
-  return cell_block_current_on_socket_accept(fd, 0, 0, flags, frame);
+  return cell_block_current_on_socket_accept(fd, addr, addrlen, flags, frame);
 }
 
-int cell_fd_unix_connect(int fd, const char *path) {
+int cell_fd_unix_connect(int fd, const char *path, struct open_file *listener) {
   struct domain *domain = cell_current_domain_internal();
   struct open_file *client = unix_file_for_fd(domain, fd);
-  if (client == NULL || client->type != OPEN_UNIX_STREAM || path == NULL) { return -9; }
+  if (client == NULL || client->type != OPEN_UNIX_STREAM) { return -9; }
   if (client->unix_connected) { return -106; }
-  struct vfs_node node;
-  if (!vfs_lookup(path, &node)) { return -2; }
-  struct open_file *listener = unix_listener_for_node(&node);
-  if (listener == NULL) { return -ECONNREFUSED; }
+  if (path) {
+    struct vfs_node node;
+    if (!vfs_lookup(path, &node)) { return -2; }
+    listener = unix_listener_for_node(&node);
+  }
+  if (!listener || listener->type != OPEN_UNIX_LISTENER) { return -ECONNREFUSED; }
   if (listener->unix_pending_count >= listener->unix_backlog) { return -EAGAIN; }
   struct pipe_obj *c2s = cell_pipe_create();
   struct pipe_obj *s2c = cell_pipe_create();
@@ -230,6 +287,9 @@ int cell_fd_unix_connect(int fd, const char *path) {
   server->unix_peer_pid = domain->id;
   server->unix_peer_uid = domain->euid;
   server->unix_peer_gid = domain->egid;
+  client->unix_peer = listener->unix_local;
+  server->unix_peer = client->unix_local;
+  server->unix_local = listener->unix_local;
   server->node = listener->node;
   server->unix_pending_owned = true;
   if (listener->unix_pending_tail) {

@@ -28,7 +28,7 @@ void unix_dgram_close(struct open_file *file) {
 }
 
 int unix_dgram_bind(struct open_file *file, const char *path, const char *name) {
-  if (file->node.ino) { return -EINVAL; }
+  if (file->unix_local.len) { return -EINVAL; }
   struct vfs_node node;
   int rc = vfs_mkspecial(path, 0140000 | cell_creation_mode(0777), &node);
   if (rc) { return rc == -17 ? -EADDRINUSE : rc; }
@@ -51,25 +51,26 @@ static struct open_file *destination(const struct open_file *file, const struct 
   return NULL;
 }
 
-const char *unix_dgram_name(const struct open_file *file, bool peer) {
+const struct unix_name *unix_dgram_name(const struct open_file *file, bool peer) {
   if (peer) { file = destination(file, NULL); }
-  return file ? file->path : NULL;
+  return file ? &file->unix_local : NULL;
 }
 
-int unix_dgram_connect(struct open_file *file, const struct vfs_node *node) {
-  struct open_file *peer = destination(file, node);
+int unix_dgram_connect(struct open_file *file, const struct vfs_node *node, struct open_file *peer) {
+  if (!peer) { peer = destination(file, node); }
   if (!peer) { return -ECONNREFUSED; }
   file->unix_dgram_peer = peer->unix_dgram_id;
   return 0;
 }
 
-int64_t unix_dgram_send(struct open_file *file, const struct vfs_node *node, const void *data, size_t len) {
-  if (!node && !file->unix_dgram_peer) { return -107; }
-  struct open_file *peer = destination(file, node);
+int64_t unix_dgram_send(struct open_file *file, const struct vfs_node *node, struct open_file *peer, const void *data,
+                        size_t len) {
+  if (!peer && !node && !file->unix_dgram_peer) { return -107; }
+  if (!peer) { peer = destination(file, node); }
   if (!peer) { return -ECONNREFUSED; }
   if (peer->unix_dgram_peer && peer->unix_dgram_peer != file->unix_dgram_id) { return -EPERM; }
   if (len > CELL_DGRAM_RX_CAP) { return -90; }
-  if (!dgram_push_from(peer, 0, 0, 0, file->path, data, len)) { return -EAGAIN; }
+  if (!dgram_push_from(peer, 0, 0, 0, &file->unix_local, data, len)) { return -EAGAIN; }
   cell_socket_wake_file(peer);
   return len;
 }
