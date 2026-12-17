@@ -174,9 +174,25 @@ int64_t sys_futex(struct trap_frame *f, uint64_t uaddr, uint64_t op, uint64_t va
     return cell_futex_requeue(uaddr, uaddr2, (int32_t)val, (int32_t)timeout);
   case FUTEX_WAKE:
   case FUTEX_WAKE_BITSET:
-    return cell_futex_wake_current(uaddr, (uint32_t)val, bitset);
+    return cell_futex_wake_current(uaddr, (uint32_t)val, bitset, op & FUTEX_PRIVATE_FLAG);
   default:
     kprintf("[kernel] futex op %d ENOSYS\n", (int)op);
     return -(int64_t)ENOSYS;
   }
+}
+
+int sys_futex_waitv(struct trap_frame *frame, uint64_t addr, unsigned count, unsigned flags, uint64_t timeout,
+                    int clock) {
+  if (flags || !count || count > 128) { return -EINVAL; }
+  uint64_t deadline = 0;
+  if (timeout) {
+    if (clock != 0 && clock != 1) { return -EINVAL; }
+    struct timespec64 ts;
+    if (!syscall_user_readable(timeout, sizeof(ts)) ||
+        !vmm_copy_from_user(syscall_active_as(), &ts, timeout, sizeof(ts))) {
+      return -EFAULT;
+    }
+    if (!futex_deadline(ts, true, clock == 0, &deadline)) { return -EINVAL; }
+  }
+  return cell_futex_waitv(frame, addr, count, timeout != 0, deadline);
 }

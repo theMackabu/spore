@@ -4,6 +4,7 @@
 #include "proc/accounting.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
+#include "proc/futex.h"
 #include "proc/memory.h"
 #include "proc/thread.h"
 
@@ -58,6 +59,9 @@ void cell_wait_reset(void) {
 
 void cell_clear_wait(struct thread *thread) {
   remove_waiter(thread);
+  if (thread->wait.reason == WAIT_FUTEX && thread->wait.futex_vector) {
+    cell_futex_free_vector(thread->wait.futex_vector);
+  }
   if (thread->wait.reason == WAIT_FIFO_OPEN) { cell_cancel_fd_reservation(thread->domain, thread->wait.target); }
   if (thread->wait.restore_signal_mask) { thread->signal_mask = thread->wait.saved_signal_mask; }
   struct open_file *file = thread->wait.held_file;

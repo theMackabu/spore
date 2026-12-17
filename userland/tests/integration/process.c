@@ -537,6 +537,34 @@ static bool futex_requeue_regression(void) {
   return pthread_join(thread, &result) == 0 && result == NULL && moved == 1 && missed == 0 && woke == 1;
 }
 
+static void *wake_second(void *word) {
+  for (int i = 0; i < 100; ++i) {
+    if (syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, 1, 0, 0, 0) == 1) { return NULL; }
+    usleep(1000);
+  }
+  return word;
+}
+
+static bool vector_wait(void) {
+  uint32_t words[] = {0, 1};
+  struct {
+    uint64_t value, addr;
+    uint32_t flags, reserved;
+  } vec[] = {{0, (uintptr_t)&words[0], 130, 0}, {0, (uintptr_t)&words[1], 130, 0}};
+  struct timespec ts = {0};
+  if (syscall(SYS_futex_waitv, vec, 2, 0, &ts, CLOCK_MONOTONIC) != -1 || errno != EAGAIN) { return false; }
+  vec[1].value = 1;
+  if (syscall(SYS_futex_waitv, vec, 2, 0, &ts, CLOCK_MONOTONIC) != -1 || errno != ETIMEDOUT) { return false; }
+  pthread_t t;
+  if (pthread_create(&t, NULL, wake_second, &words[1])) { return false; }
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  ts.tv_sec += 1;
+  int rc = syscall(SYS_futex_waitv, vec, 2, 0, &ts, CLOCK_MONOTONIC);
+  void *result;
+  return !pthread_join(t, &result) && !result && rc == 1 &&
+         syscall(SYS_futex, &words[0], FUTEX_WAKE_PRIVATE, 1, 0, 0, 0) == 0;
+}
+
 int integration_futex_demo(void) {
   futex_word = 0;
   futex_started[0] = futex_started[1] = 0;
@@ -573,7 +601,7 @@ int integration_futex_demo(void) {
   uint64_t elapsed = integration_usec_now() - start;
   int timeout_ok = eagain == -EAGAIN && einval == -EINVAL && efault == -EFAULT && immediate == -ETIMEDOUT &&
                    timedout == -ETIMEDOUT && elapsed >= 20000;
-  ok = ok && timeout_ok && futex_requeue_regression();
+  ok = ok && timeout_ok && futex_requeue_regression() && vector_wait();
   printf("[spore] v3b futex timed wait: %s (rc=%ld elapsed=%luus)\n", timeout_ok ? "PASS" : "FAIL", timedout,
          (unsigned long)elapsed);
   printf("[spore] v3b futex wait/wake: %s (woke=%ld)\n", ok ? "PASS" : "FAIL", woke);

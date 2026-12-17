@@ -90,6 +90,7 @@ struct thread_wait {
     };
     bool fifo_cloexec;
     struct {
+      struct futex_vector *futex_vector;
       uint64_t futex_addr;
       uint32_t futex_bitset;
     };
