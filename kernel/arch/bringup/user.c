@@ -24,11 +24,13 @@ void linux_entry(struct trap_frame *);
 void freebsd_entry(struct trap_frame *);
 void port_syscall(struct trap_frame *frame) {
   smp_kernel_lock();
+  cell_account_mode(CPU_SYSTEM);
   if (cell_current_as()->freebsd_abi) {
     freebsd_entry(frame);
   } else {
     linux_entry(frame);
   }
+  cell_account_mode(CPU_USER);
   smp_kernel_unlock();
 }
 

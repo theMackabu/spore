@@ -12,7 +12,8 @@ enum { EINVAL = 22, EFAULT = 14, RUSAGE_CHILDREN = -1, RUSAGE_SELF = 0, RUSAGE_T
 
 int linux_write_rusage(struct domain *domain, uint64_t addr, const struct resource_usage *usage) {
   struct rusage64 out = {
-    .ru_utime = {.tv_sec = usage->user_ticks / 100, .tv_usec = usage->user_ticks % 100 * 10000},
+    .ru_utime = {.tv_sec = usage->user_us / 1000000, .tv_usec = usage->user_us % 1000000},
+    .ru_stime = {.tv_sec = usage->system_us / 1000000, .tv_usec = usage->system_us % 1000000},
     .ru_maxrss = (int64_t)usage->peak_pages * (PAGE_SIZE / 1024),
     .ru_minflt = (int64_t)usage->minor_faults,
     .ru_majflt = (int64_t)usage->major_faults,
@@ -30,7 +31,8 @@ int64_t sys_getrusage(int who, uint64_t addr) {
   if (who != RUSAGE_SELF && who != RUSAGE_THREAD) { return -EINVAL; }
   struct resource_usage usage = cell_process_usage(domain);
   if (who == RUSAGE_THREAD) {
-    usage.user_ticks = thread->cpu_ticks;
+    usage.user_us = thread->cpu_time.user_ns / 1000;
+    usage.system_us = thread->cpu_time.system_ns / 1000;
     usage.minor_faults = thread->minor_faults;
     usage.major_faults = thread->major_faults;
   }

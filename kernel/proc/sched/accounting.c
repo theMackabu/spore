@@ -1,16 +1,20 @@
 #include "proc/accounting.h"
 #include "accounting_internal.h"
+#include "arch/clock.h"
 #include "arch/smp.h"
 #include "lib/kprintf.h"
+#include "lib/mem.h"
 #include "proc/domain.h"
 #include "proc/memory.h"
 #include "proc/thread.h"
 
 static struct {
-  uint64_t busy_ticks;
-  uint64_t idle_ticks;
+  uint64_t stamp, interrupts;
+  uint64_t ns[3];
+  enum cpu_mode mode;
 } cpu_usage[SPORE_BOOT_CPU_MAX];
 
+static uint64_t switches;
 static uint64_t boot_epoch_sec;
 static uint64_t loadavg_scaled[3];
 static uint64_t next_loadavg_tick;
@@ -50,27 +54,55 @@ static void update_loadavg(uint64_t scheduler_ticks) {
 }
 
 void cell_accounting_reset(void) {
+  kmemset(cpu_usage, 0, sizeof(cpu_usage));
+  switches = 0;
   loadavg_scaled[0] = 0;
   loadavg_scaled[1] = 0;
   loadavg_scaled[2] = 0;
   next_loadavg_tick = LOADAVG_INTERVAL_TICKS;
 }
 
-uint64_t cell_account_tick(uint32_t cpu, bool from_lower_el, bool idle) {
-  if (cpu < smp_present_cpu_count()) {
-    if (from_lower_el) {
-      ++cpu_usage[cpu].busy_ticks;
-    } else if (idle) {
-      ++cpu_usage[cpu].idle_ticks;
-    }
+// All transitions run under the kernel lock. Charge the outgoing task before
+// changing the CPU slot, and leave the scheduler's interrupt wait uncharged.
+void cell_account_mode(enum cpu_mode next) {
+  uint32_t id = smp_current_cpu();
+  typeof(cpu_usage[0]) *cpu = &cpu_usage[id];
+  uint64_t count = arch_counter_value(), freq = arch_counter_frequency();
+  uint64_t now = count / freq * 1000000000ULL + (count % freq) * 1000000000ULL / freq;
+  uint64_t elapsed = cpu->stamp && now >= cpu->stamp ? now - cpu->stamp : 0;
+  enum cpu_mode mode = cpu->mode;
+  cpu->ns[mode] += elapsed;
+  cpu->stamp = now;
+  cpu->mode = next;
+  struct thread *t = cell_current_thread_internal();
+  if (!t || !t->domain || mode == CPU_IDLE) { return; }
+  if (mode == CPU_USER) {
+    t->cpu_time.user_ns += elapsed;
+    t->domain->cpu_time.user_ns += elapsed;
+  } else {
+    t->cpu_time.system_ns += elapsed;
+    t->domain->cpu_time.system_ns += elapsed;
   }
+}
+
+uint64_t cell_timer_interrupts(uint32_t cpu) {
+  return cpu_usage[cpu].interrupts;
+}
+uint64_t cell_context_switches(void) {
+  return switches;
+}
+void cell_note_switch(void) {
+  ++switches;
+}
+
+uint64_t cell_account_tick(uint32_t cpu) {
+  ++cpu_usage[cpu].interrupts;
   uint64_t now = cell_uptime_ticks();
   if (!cpu) { update_loadavg(now); }
   return now;
 }
 
-bool cell_charge_cpu_budget(struct domain *domain, bool from_lower_el) {
-  if (from_lower_el) { ++domain->cpu_ticks; }
+bool cell_charge_cpu_budget(struct domain *domain) {
   if (!domain->budget.max_ticks || !domain->budget.remaining_ticks) { return false; }
   return --domain->budget.remaining_ticks == 0;
 }
@@ -84,11 +116,15 @@ uint64_t cell_realtime_seconds(void) {
 }
 
 uint64_t cell_cpu_busy_ticks(uint32_t cpu) {
-  return cpu < smp_present_cpu_count() ? cpu_usage[cpu].busy_ticks : 0;
+  return cpu < smp_present_cpu_count() ? cpu_usage[cpu].ns[CPU_USER] / 10000000 : 0;
+}
+
+uint64_t cell_cpu_system_ticks(uint32_t cpu) {
+  return cpu < smp_present_cpu_count() ? cpu_usage[cpu].ns[CPU_SYSTEM] / 10000000 : 0;
 }
 
 uint64_t cell_cpu_idle_ticks(uint32_t cpu) {
-  return cpu < smp_present_cpu_count() ? cpu_usage[cpu].idle_ticks : 0;
+  return cpu < smp_present_cpu_count() ? cpu_usage[cpu].ns[CPU_IDLE] / 10000000 : 0;
 }
 
 void cell_loadavg_scaled(uint64_t out[3]) {
@@ -106,14 +142,16 @@ struct resource_usage cell_process_usage(const struct domain *domain) {
   const struct user_address_space *as = cell_domain_as_const(domain);
   uint64_t peak = domain->previous_peak_rss;
   if (as && as->peak_resident_pages > peak) { peak = as->peak_resident_pages; }
-  return (struct resource_usage){.user_ticks = domain->cpu_ticks,
+  return (struct resource_usage){.user_us = domain->cpu_time.user_ns / 1000,
+                                 .system_us = domain->cpu_time.system_ns / 1000,
                                  .peak_pages = peak,
                                  .minor_faults = domain->minor_faults,
                                  .major_faults = domain->major_faults};
 }
 
 void cell_merge_usage(struct resource_usage *total, const struct resource_usage *usage) {
-  total->user_ticks += usage->user_ticks;
+  total->user_us += usage->user_us;
+  total->system_us += usage->system_us;
   total->minor_faults += usage->minor_faults;
   total->major_faults += usage->major_faults;
   if (usage->peak_pages > total->peak_pages) { total->peak_pages = usage->peak_pages; }

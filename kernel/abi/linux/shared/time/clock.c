@@ -109,8 +109,9 @@ uint64_t cell_uptime_ticks(void) {
 int64_t sys_clock_gettime(uint64_t clk_id, uint64_t tp) {
   if (cpu_clock(clk_id)) {
     const struct thread *thread = cell_current_thread_internal();
-    uint64_t ticks = clk_id == CLOCK_THREAD_CPUTIME_ID ? thread->cpu_ticks : thread->domain->cpu_ticks;
-    return write_timespec(tp, (struct timespec64){.tv_sec = ticks / 100, .tv_nsec = (ticks % 100) * 10000000});
+    cell_account_mode(CPU_SYSTEM);
+    uint64_t ns = cpu_total_ns(clk_id == CLOCK_THREAD_CPUTIME_ID ? thread->cpu_time : thread->domain->cpu_time);
+    return write_timespec(tp, (struct timespec64){.tv_sec = ns / 1000000000, .tv_nsec = ns % 1000000000});
   }
   if (clk_id > CLOCK_BOOTTIME) { return -EINVAL; }
   // There is no suspend or frequency discipline. Raw and boottime share the monotonic counter.
@@ -121,7 +122,7 @@ int64_t sys_clock_gettime(uint64_t clk_id, uint64_t tp) {
 
 int64_t sys_clock_getres(uint64_t clk_id, uint64_t tp) {
   uint64_t freq;
-  if (cpu_clock(clk_id) || clk_id == CLOCK_REALTIME_COARSE || clk_id == CLOCK_MONOTONIC_COARSE) {
+  if (clk_id == CLOCK_REALTIME_COARSE || clk_id == CLOCK_MONOTONIC_COARSE) {
     freq = 100;
   } else if (clk_id <= CLOCK_BOOTTIME) {
     freq = arch_counter_frequency();
@@ -161,7 +162,10 @@ struct tms64 {
 int64_t sys_times(uint64_t buf_addr) {
   if (buf_addr != 0) {
     const struct domain *domain = cell_current_domain_internal();
-    struct tms64 tms = {.tms_utime = domain->cpu_ticks, .tms_cutime = domain->children_usage.user_ticks};
+    struct tms64 tms = {.tms_utime = domain->cpu_time.user_ns / 10000000,
+                        .tms_stime = domain->cpu_time.system_ns / 10000000,
+                        .tms_cutime = domain->children_usage.user_us / 10000,
+                        .tms_cstime = domain->children_usage.system_us / 10000};
     if (!syscall_user_writable(buf_addr, sizeof(tms)) ||
         !vmm_copy_to_user(syscall_active_as(), buf_addr, &tms, sizeof(tms))) {
       return -(int64_t)EFAULT;

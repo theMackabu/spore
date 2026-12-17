@@ -387,6 +387,7 @@ void *wasm_translate(uint64_t page, enum vmm_access access) {
 
 bool wasm_syscall(struct trap_frame *f, struct arch_thread_context *context) {
   active_context = context;
+  cell_account_mode(CPU_SYSTEM);
   uint64_t nr = f->x[8];
   bool bsd = cell_current_as()->freebsd_abi;
   bool write = bsd ? (nr == 4 || nr == 121) : (nr == SYS_WRITE || nr == SYS_WRITEV);
@@ -396,6 +397,7 @@ bool wasm_syscall(struct trap_frame *f, struct arch_thread_context *context) {
   } else {
     linux_aarch64_syscall(f);
   }
+  cell_account_mode(cpus[cpu_id].idle ? CPU_IDLE : CPU_USER);
   wasm_flush();
   active_context = NULL;
   return cpus[cpu_id].idle;
@@ -445,6 +447,7 @@ bool wasm_timer(struct trap_frame *f, struct arch_thread_context *context, unsig
     cell_timer_tick(f, !cpus[cpu_id].idle);
   }
   if (cpus[cpu_id].idle) { cell_resume_scheduler(f); }
+  cell_account_mode(cpus[cpu_id].idle ? CPU_IDLE : CPU_USER);
   wasm_flush();
   active_context = NULL;
   return cpus[cpu_id].idle;

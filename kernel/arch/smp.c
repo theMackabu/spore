@@ -3,6 +3,7 @@
 #include "arch/secondary.h"
 #include "lib/kprintf.h"
 #include "limine.h"
+#include "proc/accounting.h"
 #include "proc/thread.h"
 
 #if defined(__aarch64__)
@@ -99,6 +100,7 @@ void smp_boot_parked_secondaries(void) {
   struct trap_frame frame;
   smp_kernel_lock();
   cell_schedule(&frame);
+  cell_account_mode(CPU_USER);
   smp_kernel_unlock();
   smp_enter_trap_frame(&frame);
 }

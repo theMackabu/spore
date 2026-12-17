@@ -4,8 +4,21 @@
 
 struct domain;
 
+enum cpu_mode { CPU_IDLE, CPU_USER, CPU_SYSTEM };
+struct cpu_time {
+  uint64_t user_ns, system_ns;
+};
+static inline uint64_t cpu_total_ns(struct cpu_time cpu) {
+  return cpu.user_ns + cpu.system_ns;
+}
+void cell_account_mode(enum cpu_mode mode);
+uint64_t cell_cpu_system_ticks(uint32_t cpu);
+uint64_t cell_timer_interrupts(uint32_t cpu);
+uint64_t cell_context_switches(void);
+void cell_note_switch(void);
+
 struct resource_usage {
-  uint64_t user_ticks, peak_pages, minor_faults, major_faults;
+  uint64_t user_us, system_us, peak_pages, minor_faults, major_faults;
 };
 
 struct resource_usage cell_process_usage(const struct domain *domain);

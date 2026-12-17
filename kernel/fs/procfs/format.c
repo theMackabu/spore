@@ -344,10 +344,12 @@ size_t proc_stat_text(char *dst, size_t cap) {
   uint32_t online = smp_online_cpu_count();
   if (online == 0) { online = 1; }
   uint64_t idle_ticks = 0;
-  uint64_t busy_ticks = 0;
+  uint64_t busy_ticks = 0, system_ticks = 0, interrupts = 0;
   for (uint32_t cpu = 0; cpu < online; ++cpu) {
     idle_ticks += cell_cpu_idle_ticks(cpu);
     busy_ticks += cell_cpu_busy_ticks(cpu);
+    system_ticks += cell_cpu_system_ticks(cpu);
+    interrupts += cell_timer_interrupts(cpu);
   }
   uint64_t running = 0;
   uint64_t blocked = 0;
@@ -361,7 +363,9 @@ size_t proc_stat_text(char *dst, size_t cap) {
   }
   proc_append_str(dst, cap, &len, "cpu  ");
   proc_append_u64(dst, cap, &len, busy_ticks);
-  proc_append_str(dst, cap, &len, " 0 0 ");
+  proc_append_str(dst, cap, &len, " 0 ");
+  proc_append_u64(dst, cap, &len, system_ticks);
+  proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, idle_ticks);
   proc_append_str(dst, cap, &len, " 0 0 0 0 0 0\n");
   for (uint32_t cpu = 0; cpu < online; ++cpu) {
@@ -369,12 +373,16 @@ size_t proc_stat_text(char *dst, size_t cap) {
     proc_append_u64(dst, cap, &len, cpu);
     proc_append_char(dst, cap, &len, ' ');
     proc_append_u64(dst, cap, &len, cell_cpu_busy_ticks(cpu));
-    proc_append_str(dst, cap, &len, " 0 0 ");
+    proc_append_str(dst, cap, &len, " 0 ");
+    proc_append_u64(dst, cap, &len, cell_cpu_system_ticks(cpu));
+    proc_append_char(dst, cap, &len, ' ');
     proc_append_u64(dst, cap, &len, cell_cpu_idle_ticks(cpu));
     proc_append_str(dst, cap, &len, " 0 0 0 0 0 0\n");
   }
-  proc_append_str(dst, cap, &len, "intr 0\nctxt ");
-  proc_append_u64(dst, cap, &len, cell_uptime_ticks());
+  proc_append_str(dst, cap, &len, "intr ");
+  proc_append_u64(dst, cap, &len, interrupts);
+  proc_append_str(dst, cap, &len, "\nctxt ");
+  proc_append_u64(dst, cap, &len, cell_context_switches());
   proc_append_str(dst, cap, &len, "\nbtime ");
   proc_append_u64(dst, cap, &len, cell_boot_epoch_seconds());
   proc_append_str(dst, cap, &len, "\nprocesses ");

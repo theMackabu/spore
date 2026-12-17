@@ -7,6 +7,7 @@
 #include "abi/freebsd/aarch64.h"
 #include "abi/linux/aarch64/syscall.h"
 #include "arch/signal_frame.h"
+#include "proc/accounting.h"
 #include "proc/memory.h"
 #include "proc/signal.h"
 
@@ -51,7 +52,7 @@ void handle_unhandled_exception(void) {
           (void *)(uintptr_t)far);
 }
 
-void handle_lower_sync(struct trap_frame *frame) {
+static void lower_sync(struct trap_frame *frame) {
   uint64_t ec = (frame->esr_el1 >> 26) & 0x3f;
   if (ec == EC_BRK_A64) {
     cell_signal_current_fault(SIGTRAP, frame, frame->elr_el1, 1);
@@ -93,4 +94,10 @@ void handle_lower_sync(struct trap_frame *frame) {
   } else {
     linux_aarch64_syscall(frame);
   }
+}
+
+void handle_lower_sync(struct trap_frame *frame) {
+  cell_account_mode(CPU_SYSTEM);
+  lower_sync(frame);
+  cell_account_mode(CPU_USER);
 }

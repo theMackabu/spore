@@ -64,7 +64,10 @@ struct thread *cell_current_thread_internal(void) {
 void cell_set_current_thread(struct thread *thread) {
   uint32_t cpu = smp_current_cpu();
   smp_set_current_thread_slot(cpu, thread);
-  if (thread != NULL) { thread->running_cpu = (int)cpu; }
+  if (thread != NULL) {
+    thread->running_cpu = (int)cpu;
+    cell_account_mode(CPU_USER);
+  }
 }
 
 bool cell_scheduler_waiting_for_interrupt(void) {
@@ -225,6 +228,8 @@ static void schedule(struct trap_frame *frame, bool saved) {
       if (candidate == current_thread && candidate->running_cpu == (int)cpu && !saved) { return; }
       if (!saved) { cell_save_current(frame); }
       if (current_thread != NULL && current_thread->running_cpu == (int)cpu) { current_thread->running_cpu = -1; }
+      cell_account_mode(CPU_SYSTEM);
+      if (candidate != current_thread) { cell_note_switch(); }
       smp_set_current_thread_slot(cpu, candidate);
       candidate->running_cpu = (int)cpu;
       cleanup_reaped_current_domain(old_domain, candidate);
@@ -236,6 +241,7 @@ static void schedule(struct trap_frame *frame, bool saved) {
       cell_save_current(frame);
       saved = true;
     }
+    cell_account_mode(CPU_IDLE);
     smp_set_scheduler_waiting(cpu, true);
 #ifdef __wasm__
     if (current_thread && current_thread->running_cpu == (int)cpu) { current_thread->running_cpu = -1; }
@@ -265,7 +271,8 @@ void cell_resume_scheduler(struct trap_frame *frame) {
 
 void cell_timer_tick(struct trap_frame *frame, bool from_lower_el) {
   uint32_t cpu = smp_current_cpu();
-  uint64_t ticks = cell_account_tick(cpu, from_lower_el, cell_scheduler_waiting_for_interrupt());
+  cell_account_mode(from_lower_el ? CPU_SYSTEM : CPU_IDLE);
+  uint64_t ticks = cell_account_tick(cpu);
   if (cpu == 0) {
     cell_expire_real_timers(ticks);
     wake_timer_waiters(ticks);
@@ -275,19 +282,13 @@ void cell_timer_tick(struct trap_frame *frame, bool from_lower_el) {
   }
   struct thread *current = cell_current_thread_internal();
   if (current == NULL || current->domain == NULL) { return; }
-  if (from_lower_el) { ++current->cpu_ticks; }
+  if (!from_lower_el) { return; }
   struct domain *domain = current->domain;
-  if (cell_charge_cpu_budget(domain, from_lower_el)) {
+  if (cell_charge_cpu_budget(domain)) {
     kprintf("[kernel] domain %d exceeded CPU budget -> killed\n", domain->id);
-    if (from_lower_el) {
-      cell_exit_group_current(137, frame);
-    } else {
-      domain->zombie = true;
-      domain->exit_status = 137;
-      cell_reparent_children(domain, 0, 0);
-    }
-    return;
+    cell_exit_group_current(137, frame);
+  } else if (!cell_deliver_pending_signals_current(frame)) {
+    cell_schedule(frame);
   }
-  if (from_lower_el && cell_deliver_pending_signals_current(frame)) { return; }
-  if (from_lower_el) { cell_schedule(frame); }
+  cell_account_mode(cell_scheduler_waiting_for_interrupt() ? CPU_IDLE : CPU_USER);
 }

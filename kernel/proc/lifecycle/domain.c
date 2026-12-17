@@ -147,7 +147,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
   dst->controlling_tty = src->controlling_tty;
   kmemcpy(dst->signal_actions, src->signal_actions, sizeof(dst->signal_actions));
   dst->start_ticks = cell_uptime_ticks();
-  dst->cpu_ticks = 0;
+  dst->cpu_time = (struct cpu_time){0};
 }
 
 void cell_destroy_domain(struct domain *domain) {

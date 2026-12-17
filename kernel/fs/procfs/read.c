@@ -140,7 +140,7 @@ static size_t procinfo_text(char *dst, size_t cap) {
     proc_append_char(dst, cap, &len, ' ');
     proc_append_u64(dst, cap, &len, mem.major_faults);
     proc_append_char(dst, cap, &len, ' ');
-    proc_append_u64(dst, cap, &len, domain->cpu_ticks);
+    proc_append_u64(dst, cap, &len, cpu_total_ns(domain->cpu_time) / 10000000);
     proc_append_char(dst, cap, &len, ' ');
     proc_append_u64(dst, cap, &len, cell_uptime_ticks() - domain->start_ticks);
     proc_append_char(dst, cap, &len, ' ');
@@ -256,7 +256,7 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_str(dst, cap, &len, "\nMajFlt:\t");
   proc_append_u64(dst, cap, &len, mem.major_faults);
   proc_append_str(dst, cap, &len, "\nCpuTicks:\t");
-  proc_append_u64(dst, cap, &len, task->thread ? task->thread->cpu_ticks : domain->cpu_ticks);
+  proc_append_u64(dst, cap, &len, cpu_total_ns(task->thread ? task->thread->cpu_time : domain->cpu_time) / 10000000);
   proc_append_str(dst, cap, &len, "\nCwd:\t");
   proc_append_str(dst, cap, &len, domain->cwd);
   proc_append_str(dst, cap, &len, "\nUnsupportedSyscalls:\t");
@@ -277,7 +277,7 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   struct cell_memory_accounting mem = {0};
   (void)cell_memory_accounting(domain, &mem);
   uint64_t start_time = task->thread ? task->thread->start_ticks : domain->start_ticks;
-  uint64_t utime = task->thread ? task->thread->cpu_ticks : domain->cpu_ticks;
+  struct cpu_time cpu = task->thread ? task->thread->cpu_time : domain->cpu_time;
   proc_append_u64(dst, cap, &len, pidns_local(task->view, task->thread ? task->thread->tid : domain->id));
   proc_append_str(dst, cap, &len, " (");
   proc_append_str(dst, cap, &len, task_name(task));
@@ -309,8 +309,14 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   proc_append_str(dst, cap, &len, " 0 ");
   proc_append_u64(dst, cap, &len, mem.major_faults);
   proc_append_str(dst, cap, &len, " 0 ");
-  proc_append_u64(dst, cap, &len, utime);
-  proc_append_str(dst, cap, &len, " 0 0 0 20 0 ");
+  proc_append_u64(dst, cap, &len, cpu.user_ns / 10000000);
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, cpu.system_ns / 10000000);
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, domain->children_usage.user_us / 10000);
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, domain->children_usage.system_us / 10000);
+  proc_append_str(dst, cap, &len, " 20 0 ");
   proc_append_u64(dst, cap, &len, domain->refcount);
   proc_append_str(dst, cap, &len, " 0 ");
   proc_append_u64(dst, cap, &len, start_time);

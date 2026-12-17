@@ -41,7 +41,7 @@ struct domain {
   uint32_t groups[DOMAIN_GROUP_LIMIT];
   unsigned group_count;
   uint64_t start_ticks;
-  uint64_t cpu_ticks;
+  struct cpu_time cpu_time;
   struct resource_usage children_usage;
   uint64_t alarm_deadline;
   uint64_t alarm_interval;

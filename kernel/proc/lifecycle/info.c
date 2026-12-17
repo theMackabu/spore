@@ -32,7 +32,7 @@ static void fill_proc_info(const struct domain *domain, struct proc_info *out) {
     .virtual_pages = mem.virtual_pages,
     .minor_faults = mem.minor_faults,
     .major_faults = mem.major_faults,
-    .cpu_ticks = domain->cpu_ticks,
+    .cpu_ticks = cpu_total_ns(domain->cpu_time) / 10000000,
     .start_ticks = domain->start_ticks,
     .remaining_ticks = domain->budget.remaining_ticks,
     .max_ticks = domain->budget.max_ticks,
