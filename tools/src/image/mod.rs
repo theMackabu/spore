@@ -171,6 +171,7 @@ fn gcc_file(arch: crate::arch::Arch, name: &str) -> io::Result<PathBuf> {
     )))
 }
 fn install_musl(root: &Path) -> io::Result<()> {
+    chmod(&root.join("lib/libc.so"), 0o755)?;
     put_link(Path::new("libc.so"), &root.join("lib/ld-musl-aarch64.so.1"))?;
     let headers = gcc_file(crate::arch::Arch::Aarch64, "include")?
         .join("../../../../../aarch64-unknown-linux-musl/sys-include")
