@@ -1,3 +1,4 @@
+#include "prctl_compat.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/capability.h>
@@ -6,7 +7,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/auxv.h>
-#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
@@ -29,6 +29,10 @@ int main(int argc, char **argv) {
     return got == sizeof(expected) && memcmp(bytes, expected, sizeof(expected)) == 0 ? 0 : 43;
   }
   const char *arg = argc > 1 ? argv[1] : "missing";
+  if (!strcmp(arg, "mdwe-on") || !strcmp(arg, "mdwe-off")) {
+    int expected = !strcmp(arg, "mdwe-on") ? PR_MDWE_REFUSE_EXEC_GAIN : 0;
+    return prctl(PR_GET_MDWE, 0L, 0L, 0L, 0L) == expected ? 0 : 43;
+  }
   if (strcmp(arg, "parent-death-signal") == 0) {
     int value;
     return !prctl(PR_GET_PDEATHSIG, &value) && value == SIGUSR1 && !prctl(PR_SET_PDEATHSIG, 0) &&

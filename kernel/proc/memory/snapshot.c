@@ -88,6 +88,8 @@ int snapshot_spawn(int snap_id, uint64_t entry, uint64_t arg, struct trap_frame 
     cell_destroy_domain(child_domain);
     return -12;
   }
+  // A snapshot can predate the spawning process enabling MDWE.
+  child_as.mdwe |= vmm_inherited_mdwe(cell_domain_as(parent));
   if (!vma_clone(&child_vmas, &snap->vmas)) {
     vmm_destroy(&child_as);
     cell_destroy_domain(child_domain);

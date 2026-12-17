@@ -177,6 +177,7 @@ bool vmm_user_init(struct user_address_space *as, uint64_t hhdm_offset) {
   as->root_pa = root;
   as->hhdm_offset = hhdm_offset;
   as->freebsd_abi = false;
+  as->mdwe = 0;
   as->detached_file_pages = false;
   as->has_buffer_pins = false;
   as->resident_pages = 0;
@@ -342,6 +343,7 @@ static bool clone_table(struct user_address_space *dst, struct user_address_spac
 bool vmm_clone(struct user_address_space *dst, struct user_address_space *src, enum vmm_clone_mode mode) {
   if (!vmm_user_init(dst, src->hhdm_offset)) { return false; }
   dst->freebsd_abi = src->freebsd_abi;
+  dst->mdwe = vmm_inherited_mdwe(src);
   dst->arg_start = src->arg_start;
   dst->arg_end = src->arg_end;
   dst->env_start = src->env_start;

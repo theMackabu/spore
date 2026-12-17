@@ -369,6 +369,16 @@ int64_t sys_execve(struct trap_frame *frame, uint64_t path_addr, uint64_t argv_a
     ret = status == ELF_BAD_INTERPRETER ? -(int64_t)ENOENT : -(int64_t)EINVAL;
     goto out_scratch;
   }
+  new_as.mdwe = vmm_inherited_mdwe(syscall_active_as());
+  // The ELF loader installs the program and interpreter without invoking mmap.
+  for (size_t i = 0; new_as.mdwe && i < vma_count(&new_vmas); ++i) {
+    if (vmm_mdwe_denies(&new_as, vma_at(&new_vmas, i)->prot, NULL)) {
+      vmm_destroy(&new_as);
+      vma_list_destroy(&new_vmas);
+      ret = -EACCES;
+      goto out_scratch;
+    }
+  }
   struct exec_stack_credentials creds = {
     .uid = cell_current_uid(),
     .euid = cell_current_euid(),

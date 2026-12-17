@@ -94,6 +94,7 @@ int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uin
   if (!len || private == shared || (off & (PAGE_SIZE - 1))) { return -EINVAL; }
   bool fixed = (flags & (MAP_FIXED | MAP_FIXED_NOREPLACE)) != 0;
   if (fixed && (addr & (PAGE_SIZE - 1))) { return -EINVAL; }
+  if (vmm_mdwe_denies(as, prot_to_vmm(prot), NULL)) { return -EACCES; }
   if (len > USER_VA_LIMIT) { return -ENOMEM; }
   uint64_t size = align_up(len, PAGE_SIZE);
   uint64_t base = align_down(addr, PAGE_SIZE);
@@ -224,6 +225,7 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
     return cell_remove_vma(tail, old_end) ? (int64_t)old_addr : -(int64_t)ENOMEM;
   }
 
+  if (new_size > old_size && vmm_mdwe_denies(syscall_active_as(), old_vma.prot, NULL)) { return -EACCES; }
   bool shared_anon = old_vma.type == VMA_ANON && (old_vma.flags & MAP_SHARED);
   if ((flags & MREMAP_FIXED) == 0) {
     uint64_t in_place_end;

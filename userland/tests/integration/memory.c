@@ -1,8 +1,10 @@
 #include "integration.h"
 
+#include "prctl_compat.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -474,7 +476,76 @@ static int mmap_noreserve_regression(void) {
   return ok;
 }
 
+static int mdwe_get(void) {
+  return prctl(PR_GET_MDWE, 0L, 0L, 0L, 0L);
+}
+
+static int mdwe_set(unsigned long flags) {
+  return prctl(PR_SET_MDWE, flags, 0L, 0L, 0L);
+}
+
+static void *mdwe_worker(void *arg) {
+  return mdwe_set(*(unsigned long *)arg) == 0 ? arg : NULL;
+}
+
+static int mdwe_check(unsigned long flags) {
+  const int rw = PROT_READ | PROT_WRITE, rx = PROT_READ | PROT_EXEC;
+  const int anon = MAP_PRIVATE | MAP_ANONYMOUS;
+  const size_t page = 4096;
+  char *data = mmap(NULL, page, rw, anon, -1, 0);
+  if (data == MAP_FAILED) { return 1; }
+  data[0] = 'M';
+  pthread_t worker;
+  void *result;
+  if (pthread_create(&worker, NULL, mdwe_worker, &flags) || pthread_join(worker, &result) || result != &flags ||
+      mdwe_get() != (int)flags || mdwe_set(flags)) {
+    return 2;
+  }
+  if (mdwe_set(0) != -1 || errno != EPERM || mdwe_set(flags ^ PR_MDWE_NO_INHERIT) != -1 || errno != EPERM) { return 3; }
+  if (mprotect(data, page, rx) != -1 || errno != EACCES ||
+      mmap(data, page, rw | PROT_EXEC, anon | MAP_FIXED, -1, 0) != MAP_FAILED || errno != EACCES || data[0] != 'M') {
+    return 4;
+  }
+  char *code = mmap(NULL, 2 * page, rx, anon, -1, 0);
+  if (code == MAP_FAILED || mprotect(code, page, rx) || mprotect(code, page, rx | PROT_WRITE) != -1 ||
+      errno != EACCES) {
+    return 5;
+  }
+  if (mprotect(code + page, page, PROT_READ) || mprotect(code, 2 * page, rx) != -1 || errno != EACCES ||
+      mprotect(code + page, page, rx) != -1 || errno != EACCES) {
+    return 6;
+  }
+  pid_t child = fork();
+  int inherited = (flags & PR_MDWE_NO_INHERIT) ? 0 : PR_MDWE_REFUSE_EXEC_GAIN;
+  if (!child) {
+    if (mdwe_get() != inherited) { _exit(7); }
+    int rc = mprotect(data, page, rx);
+    _exit(inherited ? !(rc == -1 && errno == EACCES) : rc != 0);
+  }
+  int status;
+  if (child < 0 || waitpid(child, &status, 0) != child || status || mdwe_get() != (int)flags) { return 8; }
+  execl("/bin/exec_child", "exec_child", inherited ? "mdwe-on" : "mdwe-off", (char *)NULL);
+  return 9;
+}
+
+static int mdwe_regression(void) {
+  int ok = mdwe_get() == 0 && mdwe_set(0) == 0 && mdwe_set(PR_MDWE_NO_INHERIT) == -1 && errno == EINVAL &&
+           mdwe_set(1UL << 32) == -1 && errno == EINVAL && prctl(PR_GET_MDWE, 1L, 0L, 0L, 0L) == -1 &&
+           errno == EINVAL && prctl(PR_SET_MDWE, 1L, 0L, 0L, 1L) == -1 && errno == EINVAL;
+  const unsigned long masks[] = {PR_MDWE_REFUSE_EXEC_GAIN, PR_MDWE_REFUSE_EXEC_GAIN | PR_MDWE_NO_INHERIT};
+  for (unsigned i = 0; ok && i < 2; ++i) {
+    pid_t pid = fork();
+    if (!pid) { _exit(mdwe_check(masks[i])); }
+    int status = -1;
+    ok = pid > 0 && waitpid(pid, &status, 0) == pid && !status && !mdwe_get();
+    if (!ok) { printf("[spore] MDWE mask=%lu status=%d\n", masks[i], status); }
+  }
+  printf("[spore] MDWE mappings, threads, fork and exec: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_memory_suite(void) {
+  if (!mdwe_regression()) { return 0; }
   if (!sparse_seek("/sparse-seek") || !sparse_seek("/tmp/sparse-seek") || !read_across_dirty_mapping()) { return 0; }
   return sync_file_aliases() && sparse_shared_file("/spore-sparse") && sparse_shared_file("/tmp/spore-sparse") &&
          shared_mmap_regression() && shared_anon_mmap_fork_regression() && shm_open_path_mmap_regression() &&

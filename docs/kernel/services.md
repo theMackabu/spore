@@ -26,6 +26,14 @@ The supported classic BPF instructions load a word from `seccomp_data`, mask it,
 and return allow, errno or kill-process. Spore rejects unsupported filter programs at
 installation. [Seccomp](../../kernel/proc/policy/seccomp.c) · [Capabilities](../../kernel/proc/policy/capabilities.c)
 
+A process can enable memory-deny-write-execute with `PR_SET_MDWE` and query it
+with `PR_GET_MDWE`. All threads sharing the address space see the same mask. With
+`PR_MDWE_REFUSE_EXEC_GAIN`, a new mapping may start executable only if it is
+read-only or execute-only. A mapping that loses execute permission cannot regain
+it through `mprotect`. Once enabled, the mask is fixed for that address space.
+Fork and exec inherit the protection unless `PR_MDWE_NO_INHERIT` is set.
+[Process controls](../../kernel/abi/linux/shared/proc/control.c) · [Mapping permissions](../../kernel/proc/memory/mappings.c)
+
 A single-threaded unprivileged process with `no_new_privs` and matching real, effective
 and saved IDs can create a user namespace and map its own UID and GID once. Writing
 `deny` to `/proc/self/setgroups` precedes the GID mapping. A private UTS namespace

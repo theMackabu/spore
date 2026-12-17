@@ -25,11 +25,17 @@ constexpr uint64_t USER_VA_LIMIT = 1ull << 47;
 constexpr uint64_t USER_VA_LIMIT = 1ull << 48;
 #endif
 
+enum {
+  MDWE_REFUSE_EXEC_GAIN = 1u << 0,
+  MDWE_NO_INHERIT = 1u << 1,
+};
+
 struct user_address_space {
   uint64_t context_id;
   uint64_t root_pa;
   uint64_t hhdm_offset;
   bool freebsd_abi;
+  uint8_t mdwe;
   bool detached_file_pages;
   bool has_buffer_pins;
   uint64_t resident_pages;
@@ -43,6 +49,17 @@ struct user_address_space {
   uint64_t brk_current;
   uint64_t mmap_base;
 };
+
+static inline uint8_t vmm_inherited_mdwe(const struct user_address_space *as) {
+  return (as->mdwe & MDWE_NO_INHERIT) ? 0 : as->mdwe;
+}
+
+// A fresh mapping can start executable. An existing one must already have
+// execute permission, and neither may be writable and executable together.
+static inline bool vmm_mdwe_denies(const struct user_address_space *as, uint32_t prot, const uint32_t *previous) {
+  return (as->mdwe & MDWE_REFUSE_EXEC_GAIN) && (prot & VMM_USER_EXEC) &&
+         ((prot & VMM_USER_WRITE) || (previous && !(*previous & VMM_USER_EXEC)));
+}
 
 bool vmm_user_init(struct user_address_space *as, uint64_t hhdm_offset);
 bool vmm_map_page(struct user_address_space *as, uint64_t va, uint64_t pa, uint32_t flags);

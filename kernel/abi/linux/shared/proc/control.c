@@ -20,8 +20,11 @@ enum {
   PR_SET_SECCOMP = 22,
   PR_SET_NO_NEW_PRIVS = 38,
   PR_GET_NO_NEW_PRIVS = 39,
+  PR_SET_MDWE = 65,
+  PR_GET_MDWE = 66,
   PR_SET_VMA = 0x53564d41,
   PR_SET_VMA_ANON_NAME = 0,
+  EPERM = 1,
   ESRCH = 3,
   EFAULT = 14,
   EINVAL = 22,
@@ -86,6 +89,19 @@ int64_t sys_prctl(uint64_t option, uint64_t arg2, uint64_t arg3, uint64_t arg4, 
   case PR_GET_NO_NEW_PRIVS:
     if (arg2 || arg3 || arg4 || arg5) { return -EINVAL; }
     return cell_current_thread_internal()->no_new_privs;
+  case PR_SET_MDWE: {
+    if (arg3 || arg4 || arg5 || (arg2 & ~(uint64_t)(MDWE_REFUSE_EXEC_GAIN | MDWE_NO_INHERIT)) ||
+        arg2 == MDWE_NO_INHERIT) {
+      return -EINVAL;
+    }
+    struct user_address_space *as = syscall_active_as();
+    if (as->mdwe && as->mdwe != arg2) { return -EPERM; }
+    as->mdwe = (uint8_t)arg2;
+    return 0;
+  }
+  case PR_GET_MDWE:
+    if (arg2 || arg3 || arg4 || arg5) { return -EINVAL; }
+    return syscall_active_as()->mdwe;
   case PR_SET_VMA:
     return arg2 == PR_SET_VMA_ANON_NAME ? 0 : -(int64_t)EINVAL;
   default:
