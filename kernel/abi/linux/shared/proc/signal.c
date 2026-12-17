@@ -4,6 +4,7 @@
 #include "arch/regs.h"
 #include "handlers.h"
 #include "proc/domain.h"
+#include "proc/fd.h"
 #include "proc/memory.h"
 #include "proc/pid_namespace.h"
 #include "proc/poll.h"
@@ -183,12 +184,13 @@ int cell_rt_sigaction(int signal, uint64_t act_addr, uint64_t old_addr, uint64_t
   return 0;
 }
 
-static int read_queued_info(uint64_t addr, int sig, struct siginfo_fields64 *out) {
+static int read_queued_info(uint64_t addr, int sig, bool require_match, struct siginfo_fields64 *out) {
   struct siginfo64 info;
   if (!syscall_user_readable(addr, sizeof(info)) ||
       !vmm_copy_from_user(syscall_active_as(), &info, addr, sizeof(info))) {
     return -EFAULT;
   }
+  if (require_match && info.fields.si_signo != sig) { return -EINVAL; }
   if (info.fields.si_code >= 0 || info.fields.si_code == -6) { return -EPERM; }
   *out = info.fields;
   out->si_signo = sig;
@@ -198,10 +200,44 @@ static int read_queued_info(uint64_t addr, int sig, struct siginfo_fields64 *out
 int sys_sigqueueinfo(int pid, int tid, int signal, uint64_t addr) {
   if (pid <= 0 || (unsigned)signal >= NSIG) { return -EINVAL; }
   struct siginfo_fields64 info;
-  int rc = read_queued_info(addr, signal, &info);
+  int rc = read_queued_info(addr, signal, false, &info);
   if (rc) { return rc; }
   struct domain *victim = cell_find_domain(pidns_global(pidns_current(), pid));
   struct thread *t = tid ? cell_find_thread(pidns_global(pidns_current(), tid)) : NULL;
   if (tid && !t) { return -3; }
   return cell_send_queued(victim, t, info);
+}
+
+int sys_pidfd_send_signal(int fd, int sig, uint64_t addr, unsigned flags) {
+  enum { THREAD = 1, THREAD_GROUP = 2, PROCESS_GROUP = 4 };
+  if ((unsigned)sig >= NSIG || (flags && flags != THREAD && flags != THREAD_GROUP && flags != PROCESS_GROUP)) {
+    return -EINVAL;
+  }
+  struct open_file *file = cell_fd_file(fd);
+  if (!file || file->type != OPEN_PIDFD) { return -9; }
+  int id = file->pidfd.id;
+  if (!id) { return -3; }
+  if (!pidns_self_view(id)) { return -EINVAL; }
+  struct thread *t = cell_find_thread(id);
+  struct domain *d = file->pidfd.thread ? (t ? t->domain : NULL) : cell_find_domain(id);
+  if (!d) { return -3; }
+  struct siginfo_fields64 info = {.si_signo = sig};
+  if (addr) {
+    int rc = read_queued_info(addr, sig, true, &info);
+    if (rc) { return rc; }
+  }
+  if (flags == PROCESS_GROUP) {
+    if (d->pgrp_id != id) { return -3; }
+    int result = -3;
+    for (size_t i = 0; i < cell_domain_slot_limit(); ++i) {
+      struct domain *member = cell_domain_slot(i);
+      if (!member->used || member->pgrp_id != id || !pidns_self_view(member->id)) { continue; }
+      int rc = cell_send_queued(member, NULL, info);
+      if (result) { result = rc; }
+    }
+    return result;
+  }
+  bool specific = flags == THREAD || (!flags && file->pidfd.thread);
+  if (specific && !t) { return -3; }
+  return cell_send_queued(d, specific ? t : NULL, info);
 }

@@ -234,6 +234,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_MINCORE] = &&l_mincore,
     [SYS_RT_SIGQUEUEINFO] = &&l_rt_sigqueueinfo,
     [SYS_RT_TGSIGQUEUEINFO] = &&l_rt_tgsigqueueinfo,
+    [SYS_PIDFD_SEND_SIGNAL] = &&l_pidfd_send_signal,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -671,6 +672,8 @@ l_rt_sigqueueinfo:
   return sys_sigqueueinfo((int)a0, 0, (int)a1, a2);
 l_rt_tgsigqueueinfo:
   return (int)a1 <= 0 ? -EINVAL : sys_sigqueueinfo((int)a0, (int)a1, (int)a2, a3);
+l_pidfd_send_signal:
+  return sys_pidfd_send_signal((int)a0, (int)a1, a2, (unsigned)a3);
 l_enosys:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

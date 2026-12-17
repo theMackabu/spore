@@ -542,6 +542,12 @@ static int queued_signals(void) {
   struct signalfd_siginfo msgs[2];
   ok = ok && read(fd, msgs, sizeof(msgs)) == sizeof(msgs) && msgs[0].ssi_signo == (unsigned)SIGRTMIN &&
        msgs[0].ssi_int == 1 && msgs[1].ssi_int == 2 && read(fd, msgs, sizeof(msgs)) < 0 && errno == EAGAIN;
+  int pidfd = syscall(SYS_pidfd_open, getpid(), 0);
+  siginfo_t queued = {.si_signo = SIGUSR1, .si_code = SI_QUEUE};
+  queued.si_value.sival_int = 713;
+  ok = ok && pidfd >= 0 && !syscall(SYS_pidfd_send_signal, pidfd, SIGUSR1, &queued, 0) &&
+       sigtimedwait(&set, &info, &zero) == SIGUSR1 && info.si_value.sival_int == 713;
+  if (pidfd >= 0) { close(pidfd); }
   while (sigtimedwait(&set, &info, &zero) > 0) {}
   if (fd >= 0) { close(fd); }
   sigprocmask(SIG_SETMASK, &old, NULL);

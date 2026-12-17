@@ -305,7 +305,9 @@ static int pidfd_lifetime(int by_signal) {
   timeout.tv_nsec = 0;
   ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 0;
   close(fd);
-  if (by_signal) { ok &= kill(child, SIGKILL) == 0; }
+  ok = ok && syscall(SYS_pidfd_send_signal, watch.fd, 0, NULL, 0) == 0 &&
+       syscall(SYS_pidfd_send_signal, watch.fd, SIGTERM, NULL, 3) == -1 && errno == EINVAL;
+  if (by_signal) { ok &= syscall(SYS_pidfd_send_signal, watch.fd, SIGKILL, NULL, 0) == 0; }
   close(gate[1]);
   timeout.tv_sec = 2;
   ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 1 && ev.data.u64 == 77 &&
@@ -318,7 +320,8 @@ static int pidfd_lifetime(int by_signal) {
                   : (WIFEXITED(status) && WEXITSTATUS(status) == 17)) &&
        poll(&watch, 1, 0) == 1 && watch.revents == (POLLIN | POLLHUP) && epoll_wait(ep, &ev, 1, 0) == 1 &&
        (ev.events & EPOLLHUP) && contents(path, buf, sizeof(buf), 32) > 0 && strstr(buf, "Pid:\t-1\n") &&
-       syscall(SYS_pidfd_open, child, 0) == -1 && errno == ESRCH;
+       syscall(SYS_pidfd_open, child, 0) == -1 && errno == ESRCH &&
+       syscall(SYS_pidfd_send_signal, watch.fd, 0, NULL, 0) == -1 && errno == ESRCH;
   close(zombie);
   close(watch.fd);
   close(ep);
