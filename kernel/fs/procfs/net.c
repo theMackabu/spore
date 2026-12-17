@@ -10,6 +10,17 @@
 #include "proc/user_namespace.h"
 #include "stream.h"
 
+static void append_address(char *buf, size_t cap, size_t *n, bool v6, net_ip_t address) {
+  if (!v6) {
+    proc_append_hex_digits(buf, cap, n, address, 8);
+    return;
+  }
+  uint32_t words[4];
+  net_to_v6(address, (uint8_t *)words);
+  for (int i = 0; i < 4; i++)
+    proc_append_hex_digits(buf, cap, n, words[i], 8);
+}
+
 static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum ramfs_device kind, unsigned slot) {
   size_t n = 0;
   bool datagram = f->type == OPEN_SOCKET && f->socket_proto == UNIX_DGRAM_PROTOCOL;
@@ -32,26 +43,28 @@ static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum
     proc_append_char(buf, cap, &n, '\n');
     return n;
   }
-  bool tcp = kind == RAMFS_DEV_NET_TCP;
+  bool tcp = kind == RAMFS_DEV_NET_TCP || kind == RAMFS_DEV_NET_TCP6;
+  bool v6 = kind == RAMFS_DEV_NET_TCP6 || kind == RAMFS_DEV_NET_UDP6;
+  if (f->type != OPEN_SOCKET || f->inet6 != v6) return 0;
   if (f->type != OPEN_SOCKET || f->socket_proto != (tcp ? NET_IP_TCP : NET_IP_UDP)) { return 0; }
   uint16_t port = tcp ? f->tcp_local_port : f->udp_local_port;
   unsigned state = tcp ? tcp_linux_state(f) : (f->udp_connected ? 1 : 7);
   if (!port || (tcp && state == 7)) { return 0; }
-  uint32_t peer = tcp ? f->tcp_remote_ip : f->udp_remote_ip;
-  uint32_t local = f->bound_ip;
+  net_ip_t peer = tcp ? f->tcp_remote_ip : f->udp_remote_ip;
+  net_ip_t local = f->bound_ip;
   if (!local && peer) {
     struct net_config cfg;
     net_get_config(&cfg);
-    local = net_is_loopback_addr(peer) ? peer : cfg.local_ip;
+    local = net_is_loopback_addr(peer) ? peer : net_is_v6(peer) ? NET_LOCAL6 : cfg.local_ip;
   }
   proc_append_str(buf, cap, &n, "  ");
   proc_append_u64(buf, cap, &n, slot);
   proc_append_str(buf, cap, &n, ": ");
-  proc_append_hex_digits(buf, cap, &n, local, 8);
+  append_address(buf, cap, &n, v6, local);
   proc_append_char(buf, cap, &n, ':');
   proc_append_hex_digits(buf, cap, &n, port, 4);
   proc_append_char(buf, cap, &n, ' ');
-  proc_append_hex_digits(buf, cap, &n, peer, 8);
+  append_address(buf, cap, &n, v6, peer);
   proc_append_char(buf, cap, &n, ':');
   proc_append_hex_digits(buf, cap, &n, tcp ? f->tcp_remote_port : f->udp_remote_port, 4);
   proc_append_char(buf, cap, &n, ' ');
@@ -102,6 +115,14 @@ static int64_t socket_totals(const struct proc_read *out, bool snmp) {
 }
 
 int64_t read_sockets(struct proc_read cursor, enum ramfs_device kind) {
+  if (kind == RAMFS_DEV_NET_IF_INET6) {
+    const struct net_namespace *ns = cursor.domain->net_ns;
+    const char *lo = "00000000000000000000000000000001 01 80 10 80       lo\n";
+    const char *eth = "fec00000000000000000000000000015 02 40 40 80     eth0\n";
+    if (!ns || ns->lo_address) proc_emit(&cursor, lo, kstrlen(lo));
+    if (!ns) proc_emit(&cursor, eth, kstrlen(eth));
+    return cursor.copied;
+  }
   if (kind == RAMFS_DEV_NET_SOCKSTAT || kind == RAMFS_DEV_NET_SNMP) {
     return socket_totals(&cursor, kind == RAMFS_DEV_NET_SNMP);
   }

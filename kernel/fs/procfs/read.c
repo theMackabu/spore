@@ -775,6 +775,9 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
   case RAMFS_DEV_NET_TCP:
   case RAMFS_DEV_NET_UDP:
   case RAMFS_DEV_NET_UNIX:
+  case RAMFS_DEV_NET_TCP6:
+  case RAMFS_DEV_NET_UDP6:
+  case RAMFS_DEV_NET_IF_INET6:
   case RAMFS_DEV_NET_EMPTY:
     return read_sockets(out, file->node.device);
   case RAMFS_DEV_NET_DEV:

@@ -219,7 +219,7 @@ static int dump(int fd, unsigned type) {
   }
 }
 
-static int tcp_diagnostics(uint64_t expected) {
+static int tcp_diagnostics(uint64_t expected, int family) {
   int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_SOCK_DIAG);
   if (fd < 0) { return 0; }
   struct {
@@ -229,7 +229,7 @@ static int tcp_diagnostics(uint64_t expected) {
                       .nlmsg_type = SOCK_DIAG_BY_FAMILY,
                       .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP,
                       .nlmsg_seq = 42},
-           .request = {.sdiag_family = AF_INET, .sdiag_protocol = IPPROTO_TCP, .idiag_states = 1u << 10}};
+           .request = {.sdiag_family = family, .sdiag_protocol = IPPROTO_TCP, .idiag_states = 1u << 10}};
   struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
   int ok = sendto(fd, &req, sizeof(req), 0, (void *)&kernel, sizeof(kernel)) == sizeof(req);
   int found = 0, done = 0;
@@ -251,7 +251,10 @@ static int tcp_diagnostics(uint64_t expected) {
         break;
       }
       struct inet_diag_msg *msg = NLMSG_DATA(h);
-      if (msg->idiag_state == 10 && msg->idiag_inode == expected && msg->idiag_wqueue == 2) { ++found; }
+      if (msg->idiag_family == family && msg->idiag_state == 10 && msg->idiag_inode == expected &&
+          msg->idiag_wqueue == 2) {
+        ++found;
+      }
     }
   }
   close(fd);
@@ -288,8 +291,8 @@ static int sockets(void) {
   int length = snprintf(expected, sizeof(expected), "socket:[%lu]", (unsigned long)b.st_ino);
   ok = ok && readlink(path, buf, sizeof(buf)) == length && !memcmp(buf, expected, length);
   snprintf(expected, sizeof(expected), " %lu\n", (unsigned long)b.st_ino);
-  ok = ok && !listen(tcp, 2) && tcp_diagnostics(b.st_ino) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 &&
-       strstr(buf, expected);
+  ok = ok && !listen(tcp, 2) && tcp_diagnostics(b.st_ino, AF_INET) &&
+       contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 && strstr(buf, expected);
   struct tcp_info info = {0};
   socklen_t size = sizeof(info);
   ok = ok && !getsockopt(alias, IPPROTO_TCP, TCP_INFO, &info, &size) && size >= 104 && info.tcpi_state == TCP_LISTEN &&
@@ -391,11 +394,14 @@ static int inet6_loopback(void) {
            len == sizeof(name) && IN6_IS_ADDR_LOOPBACK(&name.sin6_addr);
   close(udp);
   close(sender);
+  struct stat st;
+  char text[512];
   int listener = socket(AF_INET6, SOCK_STREAM, 0);
   sa = (struct sockaddr_in6){.sin6_family = AF_INET6};
   len = sizeof(sa);
-  ok = ok && listener >= 0 && !bind(listener, (void *)&sa, len) && !listen(listener, 4) &&
-       !getsockname(listener, (void *)&sa, &len) && sa.sin6_port;
+  ok = ok && listener >= 0 && !bind(listener, (void *)&sa, len) && !listen(listener, 2) && !fstat(listener, &st) &&
+       tcp_diagnostics(st.st_ino, AF_INET6) && contents("/proc/net/tcp6", text, sizeof(text), 127) > 0 &&
+       strstr(text, "00000000000000000000000000000000:") && !getsockname(listener, (void *)&sa, &len) && sa.sin6_port;
   for (int v6 = 1; ok && v6 >= 0; --v6) {
     int client = socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0);
     struct sockaddr_in v4 = {
