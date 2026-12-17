@@ -89,7 +89,7 @@ fi
     -DMBEDTLS_USE_STATIC_LIBS=ON \
     -DCURL_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt \
     -DCURL_CA_PATH=none \
-    -DENABLE_IPV6=OFF \
+    -DENABLE_IPV6=ON \
     -DCURL_USE_LIBPSL=OFF \
     -DCURL_USE_LIBSSH2=OFF \
     -DENABLE_CURL_MANUAL=OFF \
