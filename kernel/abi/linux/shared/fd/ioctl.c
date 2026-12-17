@@ -42,6 +42,7 @@ enum {
   TIOCGPTLCK = 0x80045439,
   TIOCGPTPEER = 0x5441,
   TIOCOUTQ = 0x5411,
+  SIOCOUTQNSD = 0x894b,
   TIOCSTI = 0x5412,
   FIONREAD = 0x541B,
   TIOCPKT = 0x5420,
@@ -203,6 +204,19 @@ int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg) {
     struct open_file *file = fd_file(fd);
     if (file == NULL || !cell_pty_is_master(file)) { return -(int64_t)ENOTTY; }
     return cell_pty_open_peer(file, (uint32_t)arg);
+  }
+  if (req == SIOCOUTQNSD || req == TIOCOUTQ) {
+    struct open_file *file = fd_file(fd);
+    if (!file) { return -9; }
+    if (file->type == OPEN_SOCKET && file->socket_proto == 6) {
+      // TCP submits each accepted segment before returning. Only unacknowledged bytes remain.
+      uint32_t queued = req == SIOCOUTQNSD ? 0 : file->tcp_tx_bytes;
+      return syscall_user_writable(arg, sizeof(queued)) &&
+                 vmm_copy_to_user(syscall_active_as(), arg, &queued, sizeof(queued))
+               ? 0
+               : -EFAULT;
+    }
+    if (req == SIOCOUTQNSD) { return -ENOTTY; }
   }
   if (req == FIONREAD || req == TIOCOUTQ) {
     struct open_file *instance = fd_file(fd);
