@@ -129,7 +129,7 @@ symlink libeconf.so.0.8.3 /usr/lib/libeconf.so.0
 
 userland/prebuilt/strace /usr/bin/strace
 userland/prebuilt/ltrace /usr/bin/ltrace
-userland/prebuilt/ltrace.conf /etc/ltrace.conf
+symlink /usr/share/ltrace/libc.so.conf /etc/ltrace.conf
 userland/prebuilt/libelf-0.194.so /usr/lib/libelf-0.194.so
 symlink libelf-0.194.so /usr/lib/libelf.so.1
 userland/prebuilt/libdw-0.194.so /usr/lib/libdw-0.194.so

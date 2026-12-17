@@ -694,12 +694,12 @@
       ]
     },
     {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ltrace-0.7.3-r6.apk",
-      "sha256": "c54b0017ac75c79fb1b661899e2dbcc94aad1d063e8e6f74cb0814b985cfefa0",
+      "url": "https://repo-default.voidlinux.org/current/aarch64/ltrace-0.7.3.20160924_2.aarch64-musl.xbps",
+      "sha256": "b79c243760bffdf5346457913bc846775f72cdb4b6cac6d1327cb84ec7748a93",
       "files": [
-        "usr/bin/ltrace",
-        "etc/ltrace.conf"
-      ]
+        "./usr/bin/ltrace"
+      ],
+      "share_tree": "./usr/share/ltrace"
     },
     {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libelf-0.194-r0.apk",
