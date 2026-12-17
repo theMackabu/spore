@@ -44,7 +44,8 @@ static int getdents_proc_batches(void) {
   int fd = open("/proc/self", O_RDONLY | O_DIRECTORY);
   if (fd < 0) { return 0; }
   unsigned seen = 0;
-  char dents[32];
+  // One record at a time, including smaps_rollup and oom_score_adj.
+  char dents[40];
   for (;;) {
     long bytes = syscall(SYS_getdents64, fd, dents, sizeof(dents));
     if (bytes < 0) {
@@ -92,7 +93,7 @@ static int getdents_fault_resume(void) {
   if (buf == MAP_FAILED) { return 0; }
   int reference = open("/proc/self", O_RDONLY | O_DIRECTORY);
   int fd = open("/proc/self", O_RDONLY | O_DIRECTORY);
-  char expected[512], resumed[512];
+  char expected[1024], resumed[1024];
   long size = reference < 0 ? -1 : syscall(SYS_getdents64, reference, expected, sizeof(expected));
   int ok = size > 0 && fd >= 0 && munmap(buf + page, page) == 0;
   if (ok) {
@@ -102,7 +103,7 @@ static int getdents_fault_resume(void) {
     ok = len < (size_t)size && syscall(SYS_getdents64, fd, split, sizeof(expected)) == (long)len &&
          strcmp(((struct linux_dirent64 *)split)->d_name, first->d_name) == 0;
     ok = ok && syscall(SYS_getdents64, fd, buf + page - 1, sizeof(resumed)) == -1 && errno == EFAULT;
-    long bytes = syscall(SYS_getdents64, fd, resumed, sizeof(resumed));
+    long bytes = syscall(SYS_getdents64, fd, resumed, size - (long)len);
     ok = ok && bytes == size - (long)len &&
          strcmp(((struct linux_dirent64 *)resumed)->d_name, ((struct linux_dirent64 *)(expected + len))->d_name) == 0;
   }
