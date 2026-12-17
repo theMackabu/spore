@@ -1,8 +1,10 @@
 #include "integration.h"
 #include <errno.h>
 #include <stdio.h>
+#include <sys/sem.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static int shared_memory(void) {
@@ -34,6 +36,29 @@ static int shared_memory(void) {
   return ok && !detach;
 }
 
+static int semaphores(void) {
+  int id = semget(IPC_PRIVATE, 2, 0600);
+  struct semid_ds ds;
+  struct sembuf pair[] = {{0, -1, 0}, {1, -1, IPC_NOWAIT}};
+  int ok = id >= 0 && !semctl(id, 0, IPC_STAT, &ds) && ds.sem_nsems == 2 && !semctl(id, 0, SETVAL, 1) &&
+           semop(id, pair, 2) == -1 && errno == EAGAIN && semctl(id, 0, GETVAL) == 1;
+  struct sembuf inc = {1, 1, 0}, dec = {1, -1, 0};
+  struct timespec ts = {0, 1000000};
+  ok = ok && semtimedop(id, &dec, 1, &ts) == -1 && errno == EAGAIN;
+  pid_t pid = fork();
+  if (!pid) {
+    pair[0].sem_flg = SEM_UNDO;
+    _exit(semop(id, pair, 1) || semop(id, &inc, 1));
+  }
+  int status;
+  ts.tv_sec = 1;
+  ok = ok && pid > 0 && !semtimedop(id, &dec, 1, &ts) && waitpid(pid, &status, 0) == pid && !status &&
+       semctl(id, 0, GETVAL) == 1;
+  int rc = semctl(id, 0, IPC_RMID);
+  printf("[spore] System V atomic semaphore vectors and undo: %s (%d)\n", ok && !rc ? "PASS" : "FAIL", errno);
+  return ok && !rc;
+}
+
 int integration_ipc(void) {
-  return shared_memory();
+  return shared_memory() && semaphores();
 }

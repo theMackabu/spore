@@ -44,6 +44,7 @@ enum wait_reason {
   WAIT_SIGWAIT,
   WAIT_URING,
   WAIT_KMSG,
+  WAIT_SEM,
   WAIT_TRACE,
   WAIT_REASON_COUNT,
 };
@@ -88,6 +89,7 @@ struct thread_wait {
     struct {
       uint64_t sigwait_set, sigwait_info;
     };
+    struct sem_request *sem;
     bool fifo_cloexec;
     struct {
       struct futex_vector *futex_vector;

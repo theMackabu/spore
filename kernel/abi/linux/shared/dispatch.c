@@ -283,6 +283,10 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_SHMCTL] = &&l_shmctl,
     [SYS_SHMAT] = &&l_shmat,
     [SYS_SHMDT] = &&l_shmdt,
+    [SYS_SEMGET] = &&l_semget,
+    [SYS_SEMCTL] = &&l_semctl,
+    [SYS_SEMTIMEDOP] = &&l_semtimedop,
+    [SYS_SEMOP] = &&l_semop,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -814,6 +818,14 @@ l_shmat:
   return sys_shmat(a0, a1, a2);
 l_shmdt:
   return sys_shmdt(a0);
+l_semget:
+  return sys_semget(a0, a1, a2);
+l_semctl:
+  return sys_semctl(a0, a1, a2, a3);
+l_semtimedop:
+  return sys_semop(f, a0, a1, a2, a3);
+l_semop:
+  return sys_semop(f, a0, a1, a2, 0);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

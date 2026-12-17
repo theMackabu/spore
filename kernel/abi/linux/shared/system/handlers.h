@@ -14,3 +14,8 @@ int sys_shmget(int key, uint64_t size, unsigned flags);
 int sys_shmctl(int id, int cmd, uint64_t addr);
 int64_t sys_shmat(int id, uint64_t addr, unsigned flags);
 int sys_shmdt(uint64_t addr);
+
+struct trap_frame;
+int sys_semget(int key, int count, unsigned flags);
+int sys_semctl(int id, int num, int cmd, uint64_t arg);
+int sys_semop(struct trap_frame *f, int id, uint64_t addr, unsigned n, uint64_t timeout);

@@ -155,6 +155,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
 }
 
 void cell_destroy_domain(struct domain *domain) {
+  ipc_sem_exit(domain);
   cell_delete_timers(domain);
   cell_pidfd_reap(domain);
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {

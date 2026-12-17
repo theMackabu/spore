@@ -1,5 +1,6 @@
 #include "abi/freebsd/dispatch.h"
 #include "lib/mem.h"
+#include "mm/table.h"
 #include "net/unix.h"
 #include "proc/accounting.h"
 #include "proc/domain.h"
@@ -59,6 +60,7 @@ void cell_wait_reset(void) {
 
 void cell_clear_wait(struct thread *thread) {
   remove_waiter(thread);
+  if (thread->wait.reason == WAIT_SEM) table_free(thread->wait.sem, 1, 4096);
   if (thread->wait.reason == WAIT_FUTEX && thread->wait.futex_vector) {
     cell_futex_free_vector(thread->wait.futex_vector);
   }

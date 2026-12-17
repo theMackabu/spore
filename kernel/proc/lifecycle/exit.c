@@ -21,6 +21,7 @@ static void mark_domain_exited(struct domain *domain, int status) {
   domain->exit_status = status;
   domain->term_signal = 0;
   domain->zombie = true;
+  ipc_sem_exit(domain);
   cell_close_all_fds(domain);
 }
 

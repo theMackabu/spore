@@ -79,6 +79,7 @@ static void terminate_domain_by_signal(struct domain *domain, int signal) {
   domain->exit_status = 128 + signal;
   domain->term_signal = signal;
   domain->zombie = true;
+  ipc_sem_exit(domain);
   cell_close_all_fds(domain);
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *thread = cell_thread_slot(i);

@@ -131,3 +131,5 @@ struct domain *cell_current_domain_internal(void);
 struct domain *cell_domain_slot(size_t index);
 struct domain *cell_find_domain(int id);
 struct thread *cell_alloc_process(void);
+
+void ipc_sem_exit(struct domain *d);
