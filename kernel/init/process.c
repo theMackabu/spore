@@ -11,6 +11,7 @@
 #include "arch/smp.h"
 #include "exec/elf.h"
 #include "exec/stack.h"
+#include "fs/procfs.h"
 #include "fs/vfs.h"
 #include "lib/kprintf.h"
 #include "proc/bootstrap.h"
@@ -54,6 +55,8 @@ void boot_load_process(struct first_process *first, const struct init_program *p
   }
   if (!vfs_lookup(program->cwd, &cwd) || !cwd.is_dir) { boot_fail(BOOT_INIT_FAILED, "working directory missing"); }
 
+  // Direct and hosted boots have no loader-provided command line.
+  proc_set_cmdline(NULL, program->path);
   first->program = program;
   vma_list_init(&first->vmas);
   if (!vmm_user_init(&first->as, hhdm_offset)) { boot_fail(BOOT_INIT_FAILED, "cannot prepare initial process"); }

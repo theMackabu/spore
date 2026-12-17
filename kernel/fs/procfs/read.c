@@ -27,6 +27,20 @@
 
 #include <stddef.h>
 
+static char boot_cmdline[4096];
+static size_t boot_cmdline_len;
+
+void proc_set_cmdline(const char *args, const char *init_path) {
+  if (boot_cmdline_len) { return; }
+  if (args) {
+    proc_append_str(boot_cmdline, sizeof(boot_cmdline) - 1, &boot_cmdline_len, args);
+  } else {
+    proc_append_str(boot_cmdline, sizeof(boot_cmdline) - 1, &boot_cmdline_len, "init=");
+    proc_append_str(boot_cmdline, sizeof(boot_cmdline) - 1, &boot_cmdline_len, init_path);
+  }
+  proc_append_char(boot_cmdline, sizeof(boot_cmdline), &boot_cmdline_len, '\n');
+}
+
 int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len) {
   if (out->offset >= text_len) { return 0; }
   size_t chunk = text_len - out->offset;
@@ -643,8 +657,13 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_loadavg_text);
   case RAMFS_DEV_MOUNTS:
     return read_mounts(&out, domain, false);
-  case RAMFS_DEV_VERSION:
-    return read_text_device(&out, "Spore version " SPORE_VERSION "\n", sizeof("Spore version " SPORE_VERSION "\n") - 1);
+  case RAMFS_DEV_VERSION: {
+    static const char version[] =
+      "Linux version " SPORE_VERSION " (Spore) (clang " __clang_version__ ") " __DATE__ " " __TIME__ " UTC\n";
+    return read_text_device(&out, version, sizeof(version) - 1);
+  }
+  case RAMFS_DEV_CMDLINE:
+    return read_text_device(&out, boot_cmdline, boot_cmdline_len);
   case RAMFS_DEV_OSRELEASE:
     return read_text_device(&out, SPORE_VERSION "\n", sizeof(SPORE_VERSION));
   case RAMFS_DEV_HOSTNAME: {

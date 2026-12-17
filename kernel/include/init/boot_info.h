@@ -30,6 +30,7 @@ struct spore_boot_info {
   const struct spore_boot_module *modules;
   uint32_t module_count;
   struct limine_mp_response *mp;
+  const char *cmdline;
 };
 
 const struct spore_boot_info *limine_boot_info(void);

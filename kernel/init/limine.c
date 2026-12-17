@@ -15,6 +15,7 @@ constexpr uint64_t PAGING_MODE = LIMINE_PAGING_MODE_AARCH64_4LVL;
 __attribute__((used, section(".limine_requests_start"))) static volatile uint64_t requests_start[] =
   LIMINE_REQUESTS_START_MARKER;
 REQUEST static volatile uint64_t base_revision[] = LIMINE_BASE_REVISION(6);
+REQUEST static volatile struct limine_executable_cmdline_request cmdline = {.id = LIMINE_EXECUTABLE_CMDLINE_REQUEST_ID};
 REQUEST static volatile struct limine_hhdm_request hhdm = {.id = LIMINE_HHDM_REQUEST_ID};
 REQUEST static volatile struct limine_memmap_request memory = {.id = LIMINE_MEMMAP_REQUEST_ID};
 REQUEST static volatile struct limine_mp_request mp = {.id = LIMINE_MP_REQUEST_ID};
@@ -39,6 +40,7 @@ const struct spore_boot_info *limine_boot_info(void) {
   }
 
   boot.hhdm_offset = hhdm.response->offset;
+  if (cmdline.response) { boot.cmdline = cmdline.response->cmdline; }
   boot.mp = mp.response;
   boot.memmap = usable;
   for (uint64_t i = 0; i < memory.response->entry_count; ++i) {

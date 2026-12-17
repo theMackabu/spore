@@ -1,4 +1,5 @@
 #include "boot.h"
+#include "fs/procfs.h"
 #include "init/app.h"
 #include "lib/kstr.h"
 
@@ -12,6 +13,7 @@ uint64_t app_payload_size(void) {
 }
 
 void boot_select_profile(const struct spore_boot_info *boot, struct boot_profile *profile) {
+  if (boot->cmdline && *boot->cmdline) { proc_set_cmdline(boot->cmdline, NULL); }
   for (size_t i = 0; i < boot->module_count; ++i) {
     const struct spore_boot_module *module = &boot->modules[i];
     if (str_eq(module->path, "/spore.app")) {

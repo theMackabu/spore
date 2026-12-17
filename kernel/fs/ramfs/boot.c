@@ -153,7 +153,6 @@ static bool populate_proc(struct ramfs *fs, int proc) {
   static const struct {
     const char *path, *text;
   } constants[] = {
-    {"/proc/cmdline", "\n"}, // No Linux kernel command line is passed by the loader.
     {"/proc/swaps", "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"},
     {"/proc/sys/kernel/overflowuid", "65534\n"},
     {"/proc/sys/kernel/overflowgid", "65534\n"},
@@ -191,6 +190,7 @@ static bool populate_proc(struct ramfs *fs, int proc) {
     {"mounts", RAMFS_DEV_MOUNTS, READ_ONLY_FILE},
     {"stat", RAMFS_DEV_STAT, READ_ONLY_FILE},
     {"version", RAMFS_DEV_VERSION, READ_ONLY_FILE},
+    {"cmdline", RAMFS_DEV_CMDLINE, READ_ONLY_FILE},
     {"interrupts", RAMFS_DEV_INTERRUPTS, READ_ONLY_FILE},
     {"diskstats", RAMFS_DEV_DISKSTATS, READ_ONLY_FILE},
     {"vmstat", RAMFS_DEV_VMSTAT, READ_ONLY_FILE},
