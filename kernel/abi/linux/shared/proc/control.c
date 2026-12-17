@@ -46,9 +46,11 @@ int64_t sys_prctl(uint64_t option, uint64_t arg2, uint64_t arg3, uint64_t arg4, 
   case PR_SET_SECCOMP:
     return arg2 == 2 ? sys_seccomp(1, 0, arg3) : -EINVAL;
   case PR_GET_DUMPABLE:
-    return 1;
+    return !cell_current_domain_internal()->nondumpable;
   case PR_SET_DUMPABLE:
-    return arg2 <= 1 && arg3 == 0 && arg4 == 0 && arg5 == 0 ? 0 : -(int64_t)EINVAL;
+    if (arg2 > 1 || arg3 || arg4 || arg5) { return -EINVAL; }
+    cell_current_domain_internal()->nondumpable = !arg2;
+    return 0;
   case PR_SET_NAME: {
     char name[16] = {0};
     if (arg2 == 0) { return -(int64_t)EFAULT; }

@@ -142,6 +142,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
   dst->group_count = src->group_count;
   kmemcpy(dst->groups, src->groups, src->group_count * sizeof(src->groups[0]));
   dst->pgrp_id = src->pgrp_id;
+  dst->nondumpable = src->nondumpable;
   dst->session_id = src->session_id;
   dst->controlling_tty = src->controlling_tty;
   kmemcpy(dst->signal_actions, src->signal_actions, sizeof(dst->signal_actions));
@@ -418,6 +419,7 @@ void cell_apply_exec_creds(uint32_t mode, uint32_t uid, uint32_t gid) {
   if (mode & 06000u) { cell_current_thread_internal()->parent_death_signal = 0; }
   if ((mode & 04000u) != 0) { domain->euid = uid; }
   if ((mode & 02000u) != 0) { domain->egid = gid; }
+  domain->nondumpable = domain->uid != domain->euid || domain->gid != domain->egid;
   domain->saved_uid = domain->euid;
   domain->saved_gid = domain->egid;
   cell_current_thread_internal()->fsuid = domain->euid;

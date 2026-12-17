@@ -1,3 +1,4 @@
+#include "abi/linux/shared/open.h"
 #include "fs/mount_namespace.h"
 #include "fs/procfs.h"
 #include "proc/pid_namespace.h"
@@ -571,6 +572,33 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
                     userns_visible(domain->user_ns == ns ? ns->parent : domain->user_ns, group, map->outer));
     proc_append_str(text, sizeof(text), &size, " 1\n");
     return read_text_device(&out, text, size);
+  }
+  case RAMFS_DEV_PROC_PID_FDINFO: {
+    if (!vfs_proc_node_live(&file->node)) { return -13; }
+    struct domain *target = cell_find_domain(file->node.proc.pid);
+    int fd = file->node.proc.fd;
+    struct open_file *f = cell_file_at(target, fd);
+    if (!f) { return -2; }
+    struct fd_chunk *chunk = fd_chunk_at(&target->files, fd / FDS_PER_CHUNK);
+    uint32_t flags = f->flags;
+    if (chunk->cloexec & (1u << (fd % FDS_PER_CHUNK))) { flags |= LINUX_O_CLOEXEC; }
+    struct vfs_node st;
+    bool valid = cell_file_stat(f, &st);
+    char text[160];
+    size_t n = 0;
+    proc_append_str(text, sizeof(text), &n, "pos:\t");
+    proc_append_u64(text, sizeof(text), &n, f->offset);
+    proc_append_str(text, sizeof(text), &n, "\nflags:\t0");
+    for (int i = 30; i >= 0; i -= 3) {
+      if (!(flags >> i) && i) { continue; }
+      proc_append_char(text, sizeof(text), &n, '0' + ((flags >> i) & 7));
+    }
+    proc_append_str(text, sizeof(text), &n, "\nmnt_id:\t");
+    proc_append_u64(text, sizeof(text), &n, valid ? (st.mount_id ? st.mount_id : st.dev_id) : 0);
+    proc_append_str(text, sizeof(text), &n, "\nino:\t");
+    proc_append_u64(text, sizeof(text), &n, valid ? st.ino : f->file_id);
+    proc_append_char(text, sizeof(text), &n, '\n');
+    return read_text_device(&out, text, n);
   }
   case RAMFS_DEV_PROC_PID_STAT:
     return read_generated_pid_device(file, &out, proc_pid_proc_stat_text);

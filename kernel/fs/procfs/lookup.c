@@ -27,6 +27,8 @@ static const struct proc_entry {
   {"gid_map", RAMFS_DEV_PROC_GID_MAP, VFS_DT_REG},
   {"setgroups", RAMFS_DEV_PROC_SETGROUPS, VFS_DT_REG},
   {"ns", RAMFS_DEV_PROC_PID_NS, VFS_DT_DIR},
+  {"fdinfo", RAMFS_DEV_PROC_PID_FDINFO, VFS_DT_DIR},
+  {"root", RAMFS_DEV_PROC_PID_ROOT, VFS_DT_LNK},
   {"fd", RAMFS_DEV_PROC_PID_FD, VFS_DT_DIR},
   {"task", RAMFS_DEV_PROC_PID_TASK, VFS_DT_DIR},
 };
@@ -53,6 +55,7 @@ static bool parse_number(const char **path, int *out) {
 }
 
 static const char *process_link(const struct domain *d, enum ramfs_device device) {
+  if (device == RAMFS_DEV_PROC_PID_ROOT) { return d->chroot; }
   const char *text = device == RAMFS_DEV_PROC_PID_CWD ? d->cwd : d->exec_path;
   return *text ? text : "-";
 }
@@ -80,7 +83,7 @@ static bool proc_node(struct vfs_node *out, const struct domain *d, int tid, uns
   if (device == RAMFS_DEV_PROC_UID_MAP || device == RAMFS_DEV_PROC_GID_MAP || device == RAMFS_DEV_PROC_SETGROUPS) {
     out->mode = 0100644u;
   }
-  if (device == RAMFS_DEV_PROC_PID_CWD || device == RAMFS_DEV_PROC_PID_EXE) {
+  if (device == RAMFS_DEV_PROC_PID_ROOT || device == RAMFS_DEV_PROC_PID_CWD || device == RAMFS_DEV_PROC_PID_EXE) {
     out->size = kstrlen(process_link(d, device));
   }
   return true;
@@ -95,11 +98,13 @@ static size_t ns_link(const struct domain *d, enum namespace_kind kind, char *ou
   return len;
 }
 
-static bool may_inspect_namespace(const struct domain *d) {
+bool vfs_proc_may_inspect(const struct domain *d) {
   const struct domain *caller = cell_current_domain_internal();
+  if (!d) { return false; }
   return caller == d || cell_ns_capable(d->user_ns, CAP_SYS_PTRACE) ||
-         (caller && caller->euid == d->uid && caller->euid == d->euid && caller->euid == d->saved_uid &&
-          caller->egid == d->gid && caller->egid == d->egid && caller->egid == d->saved_gid);
+         (!d->nondumpable && caller && caller->user_ns == d->user_ns && caller->euid == d->uid &&
+          caller->euid == d->euid && caller->euid == d->saved_uid && caller->egid == d->gid &&
+          caller->egid == d->egid && caller->egid == d->saved_gid);
 }
 
 static bool namespace_entry(struct vfs_node *out, const struct domain *d, int tid, const char *name, bool follow) {
@@ -111,7 +116,7 @@ static bool namespace_entry(struct vfs_node *out, const struct domain *d, int ti
       out->size = ns_link(d, k, link, sizeof(link));
       return true;
     }
-    if (!may_inspect_namespace(d)) { return false; }
+    if (!vfs_proc_may_inspect(d)) { return false; }
     struct namespace_ref ns = namespace_of(d, k);
     *out = (struct vfs_node){.backend = VFS_NSFS,
                              .dev_id = VFS_DEV_NSFS,
@@ -186,11 +191,15 @@ bool vfs_proc_lookup(const struct mount_access *access, const char *path, bool f
       if (*p == '/') { ++p; }
     }
     if (starts_with(p, "ns/")) { return namespace_entry(out, d, tid, p + 3, follow_self); }
-    if (starts_with(p, "fd/")) {
-      p += 3;
+    bool info = starts_with(p, "fdinfo/");
+    if (info || starts_with(p, "fd/")) {
+      p += info ? 7 : 3;
       int fd;
-      if (!parse_number(&p, &fd) || *p != '\0' || d->id != cell_current_pid() || cell_fd_get_fd_flags(fd) < 0) {
-        return false;
+      if (!parse_number(&p, &fd) || *p != '\0' || !vfs_proc_may_inspect(d) || !cell_file_at(d, fd)) { return false; }
+      if (info) {
+        proc_node(out, d, tid, 64u + (unsigned)fd, RAMFS_DEV_PROC_PID_FDINFO, VFS_DT_REG, fd);
+        out->ino |= UINT64_C(1) << 49;
+        return true;
       }
       return proc_node(out, d, tid, 64u + (unsigned)fd, RAMFS_DEV_PROC_PID_FD, VFS_DT_LNK, fd);
     }
@@ -207,24 +216,24 @@ bool vfs_proc_lookup(const struct mount_access *access, const char *path, bool f
 bool vfs_proc_node_live(const struct vfs_node *node) {
   const struct domain *d = cell_find_domain(node->proc.pid);
   if (d == NULL || !pidns_self_view(d->id) || (node->proc.tid != 0 && !live_task(d, node->proc.tid))) { return false; }
-  if (node->device == RAMFS_DEV_PROC_PID_FD && node->proc.fd >= 0) {
-    return d->id == cell_current_pid() && cell_fd_get_fd_flags(node->proc.fd) >= 0;
+  if (node->device == RAMFS_DEV_PROC_PID_FD || node->device == RAMFS_DEV_PROC_PID_FDINFO) {
+    return vfs_proc_may_inspect(d) && (node->proc.fd < 0 || cell_file_at(d, node->proc.fd));
   }
   return true;
 }
 
-static size_t fd_link_target(int fd, char *out, size_t cap) {
-  struct domain *d = cell_current_domain_internal();
+static size_t fd_link_target(const struct domain *d, int fd, char *out, size_t cap) {
   struct open_file *file = cell_file_at(d, fd);
   if (file->type != OPEN_SOCKET && file->type != OPEN_UNIX_STREAM && file->type != OPEN_UNIX_LISTENER &&
-      cell_fd_path(fd, out, cap)) {
+      file->path[0] && kstrlen(file->path) < cap) {
+    copy_cstr(out, cap, file->path);
     return kstrlen(out);
   }
   struct vfs_node node;
   size_t len = 0;
   if ((file->type == OPEN_PIPE || file->type == OPEN_SOCKET || file->type == OPEN_UNIX_STREAM ||
        file->type == OPEN_UNIX_LISTENER) &&
-      cell_fd_stat(fd, &node)) {
+      cell_file_stat(file, &node)) {
     proc_append_str(out, cap, &len, file->type == OPEN_PIPE ? "pipe:[" : "socket:[");
     proc_append_u64(out, cap, &len, node.ino);
   } else {
@@ -244,11 +253,12 @@ bool vfs_proc_readlink(const struct vfs_node *node, char *out, size_t cap, size_
     len = self_target(vfs_proc_view(node->access), node->proc.pid, node->proc.tid, buf, sizeof(buf));
   } else if (node->device == RAMFS_DEV_PROC_PID_NS) {
     const struct domain *d = cell_find_domain(node->proc.pid);
-    if (!may_inspect_namespace(d)) { return false; }
+    if (!vfs_proc_may_inspect(d)) { return false; }
     len = ns_link(d, node->proc.fd, buf, sizeof(buf));
   } else if (node->device == RAMFS_DEV_PROC_PID_FD) {
-    len = fd_link_target(node->proc.fd, buf, sizeof(buf));
+    len = fd_link_target(cell_find_domain(node->proc.pid), node->proc.fd, buf, sizeof(buf));
   } else {
+    if (!vfs_proc_may_inspect(cell_find_domain(node->proc.pid))) { return false; }
     target = process_link(cell_find_domain(node->proc.pid), node->device);
     len = kstrlen(target);
   }
@@ -300,13 +310,16 @@ bool vfs_proc_next_dirent(const struct vfs_node *dir, uint64_t *cursor, struct v
     kmemcpy(out->name, name, out->name_len + 1);
     return true;
   }
-  if (dir->device == RAMFS_DEV_PROC_PID_FD) {
-    if (pid != cell_current_pid()) { return false; }
+  if (dir->device == RAMFS_DEV_PROC_PID_FD || dir->device == RAMFS_DEV_PROC_PID_FDINFO) {
+    struct domain *d = cell_find_domain(pid);
+    if (!vfs_proc_node_live(dir)) { return false; }
     if (*cursor >= MAX_FDS) { return false; }
-    int fd = cell_next_open_fd(cell_current_domain_internal(), (unsigned)*cursor);
+    int fd = cell_next_open_fd(d, (unsigned)*cursor);
     if (fd >= 0) {
       *cursor = (unsigned)fd + 1;
-      return numbered_dirent(out, proc_ino(pid, tid, 64u + (unsigned)fd), VFS_DT_LNK, (unsigned)fd);
+      bool info = dir->device == RAMFS_DEV_PROC_PID_FDINFO;
+      uint64_t ino = proc_ino(pid, tid, 64u + (unsigned)fd);
+      return numbered_dirent(out, info ? ino | (UINT64_C(1) << 49) : ino, info ? VFS_DT_REG : VFS_DT_LNK, (unsigned)fd);
     }
     return false;
   }

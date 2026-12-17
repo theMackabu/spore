@@ -28,6 +28,7 @@ struct domain {
   uint16_t umask;
   bool used;
   bool zombie;
+  bool nondumpable;
   uint8_t exit_signal;
   int exit_status;
   int term_signal;

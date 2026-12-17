@@ -9,6 +9,7 @@ struct domain;
 struct vfs_node;
 struct vfs_dirent;
 
+bool vfs_proc_may_inspect(const struct domain *d);
 bool vfs_proc_node_live(const struct vfs_node *node);
 struct pid_namespace;
 struct mount_access;

@@ -1,5 +1,8 @@
+#include "fs/procfs.h"
 #include "internal.h"
+#include "lib/kstr.h"
 #include "lib/mem.h"
+#include "proc/domain.h"
 #include "proc/fd.h"
 #include "proc/limits.h"
 
@@ -74,8 +77,14 @@ int vfs_walk(const char *root, const char *base, size_t base_len, const char *pa
       used = *next == '/' ? floor : parent;
       out[used] = 0;
       p = next;
+    } else if (node.backend == VFS_PROC && node.device == RAMFS_DEV_PROC_PID_ROOT) {
+      const struct domain *d = cell_find_domain(node.proc.pid);
+      if (!vfs_proc_may_inspect(d) || !str_eq(root, d->chroot)) { return -13; }
+      used = floor;
+      out[used] = 0;
     } else if (*p && node.backend == VFS_PROC && node.device == RAMFS_DEV_PROC_PID_FD && node.proc.fd >= 0) {
       struct vfs_node target;
+      if (node.proc.pid != cell_current_pid()) { return -13; }
       if (!cell_fd_stat(node.proc.fd, &target)) { return -2; }
       if (!target.is_dir) { return -20; }
       int rc = vfs_directory_path(&target, root, out, cap);
