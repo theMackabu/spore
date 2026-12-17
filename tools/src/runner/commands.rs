@@ -21,6 +21,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "test \"$(getconf PAGESIZE)\" = 4096 && ldd /bin/bash | grep -q libc && dmesg | grep -q kernel || echo __SPORE\"\"_SHELL_CHECK_FAIL_DIAGNOSTICS__\n",
     "ss -xl | grep -q /run/mycelium.sock && lsblk -nro MOUNTPOINT | grep -qx / || echo __SPORE\"\"_SHELL_CHECK_FAIL_TOPOLOGY__\n",
     "strace -o /tmp/syscalls /bin/echo traced && grep -q 'writev(1,' /tmp/syscalls && grep -q 'exited with 0' /tmp/syscalls || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE__\n",
+    "strace -c -o /tmp/summary /bin/echo traced && awk '$NF == \"total\" && $2 >= 0 && $2 < 10 { ok=1 } END { exit !ok }' /tmp/summary || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE_TIME__\n",
     "ltrace -e strcmp -o /tmp/calls /bin/echo traced && grep -q 'strcmp(\"traced\"' /tmp/calls || echo __SPORE\"\"_SHELL_CHECK_FAIL_LTRACE__\n",
     "/bin/sh -c 'fastfetch || echo __SPORE\"\"_SHELL_CHECK_FAIL_FASTFETCH__'\n",
     "myc status\n",

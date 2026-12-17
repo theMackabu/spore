@@ -32,15 +32,20 @@ static bool matches(const struct domain *child, const struct domain *parent, int
   return pid ? pidns_local(pidns_active(parent), child->pgrp_id) == -(int64_t)pid : child->pgrp_id == parent->pgrp_id;
 }
 
-static int reap(struct domain *parent, struct domain *child, uint64_t status_addr, uint64_t usage_addr) {
-  int status = child->term_signal ? child->term_signal : (child->exit_status & 255) << 8;
+static int write_wait_result(struct domain *parent, uint64_t status_addr, uint64_t usage_addr, int status,
+                             const struct resource_usage *usage) {
   if (status_addr && (!cell_domain_ensure_user_range(parent, status_addr, sizeof(status), VMM_ACCESS_WRITE) ||
                       !vmm_copy_to_user(cell_domain_as(parent), status_addr, &status, sizeof(status)))) {
     return -EFAULT;
   }
+  return usage_addr ? linux_write_rusage(parent, usage_addr, usage) : 0;
+}
+
+static int reap(struct domain *parent, struct domain *child, uint64_t status_addr, uint64_t usage_addr) {
+  int status = child->term_signal ? child->term_signal : (child->exit_status & 255) << 8;
   struct resource_usage usage = cell_process_usage(child);
   cell_merge_usage(&usage, &child->children_usage);
-  if (usage_addr && linux_write_rusage(parent, usage_addr, &usage) < 0) { return -EFAULT; }
+  if (write_wait_result(parent, status_addr, usage_addr, status, &usage)) { return -EFAULT; }
   cell_merge_usage(&parent->children_usage, &usage);
   int id = pidns_local(pidns_active(parent), child->id);
   cell_pidfd_reap(child);
@@ -57,11 +62,10 @@ static int wait_result(struct domain *parent, int pid, uint64_t status_addr, uin
     if (child->zombie) { return reap(parent, child, status_addr, usage_addr); }
     struct thread *leader = cell_find_thread(child->id);
     if (leader && leader->trace.parent == parent->id && leader->trace.status) {
-      uint32_t status = leader->trace.status;
-      if (status_addr && (!cell_domain_ensure_user_range(parent, status_addr, sizeof(status), VMM_ACCESS_WRITE) ||
-                          !vmm_copy_to_user(cell_domain_as(parent), status_addr, &status, sizeof(status)))) {
-        return -EFAULT;
-      }
+      // strace -c subtracts successive wait4 samples. Only a final reap
+      // transfers the usage to the parent's RUSAGE_CHILDREN totals.
+      struct resource_usage usage = cell_process_usage(child);
+      if (write_wait_result(parent, status_addr, usage_addr, leader->trace.status, &usage)) { return -EFAULT; }
       leader->trace.status = 0;
       return pidns_local(pidns_active(parent), child->id);
     }

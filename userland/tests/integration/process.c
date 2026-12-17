@@ -188,8 +188,12 @@ static int trace_child(void) {
     _exit(42);
   }
   int status;
-  if (waitpid(pid, &status, 0) != pid || !WIFSTOPPED(status) || WSTOPSIG(status) != SIGSTOP) { return 0; }
-  int ok = ptrace(PTRACE_ATTACH, pid, NULL, NULL) < 0 && ptrace(PTRACE_DETACH, pid, NULL, NULL) == 0;
+  struct rusage usage;
+  memset(&usage, 0xff, sizeof(usage));
+  if (wait4(pid, &status, 0, &usage) != pid || !WIFSTOPPED(status) || WSTOPSIG(status) != SIGSTOP) { return 0; }
+  int ok = usage.ru_stime.tv_sec >= 0 && usage.ru_stime.tv_usec >= 0 && usage.ru_stime.tv_usec < 1000000 &&
+           usage.ru_utime.tv_sec >= 0 && usage.ru_maxrss > 0 && ptrace(PTRACE_ATTACH, pid, NULL, NULL) < 0 &&
+           ptrace(PTRACE_DETACH, pid, NULL, NULL) == 0;
   if (!ok) { kill(pid, SIGKILL); }
   return waitpid(pid, &status, 0) == pid && ok && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
