@@ -153,6 +153,11 @@ bool virtio_blk_read_boot(uint64_t offset, void *dst, uint32_t len) {
   return select_device(root_base) && ok;
 }
 
+uint64_t virtio_blk_boot_sectors(void) {
+  if (!boot_base) { return 0; }
+  return virtio_read(boot_base, VIRTIO_MMIO_CONFIG) | ((uint64_t)virtio_read(boot_base, VIRTIO_MMIO_CONFIG + 4) << 32);
+}
+
 bool virtio_blk_init(uint64_t hhdm_offset) {
   hhdm = hhdm_offset;
   blk_ready = false;
@@ -162,6 +167,11 @@ bool virtio_blk_init(uint64_t hhdm_offset) {
   for (uint32_t i = 0; i < VIRTIO_MMIO_SLOTS; ++i) {
     uintptr_t base = virtio_slot(hhdm, i, VIRTIO_DEVICE_BLK);
     if (base) {
+      // On some buses the root volume precedes the firmware disk.
+      if (root_base) {
+        if (!boot_base) { boot_base = base; }
+        break;
+      }
       if (!setup_device(base)) {
         blk_ready = false;
         continue;
@@ -175,16 +185,13 @@ bool virtio_blk_init(uint64_t hhdm_offset) {
       if (magic == 0xef53u) {
         root_base = base;
         kprintf("[kernel] virtio-blk: mmio %p ext2 magic 0x%x\n", (void *)(uintptr_t)root_base, (unsigned)magic);
-        return select_device(root_base);
+        continue;
       }
       if (boot_base == 0) { boot_base = base; }
       kprintf("[kernel] virtio-blk: mmio %p skipped magic 0x%x\n", (void *)(uintptr_t)base, (unsigned)magic);
       blk_ready = false;
     }
   }
-  if (root_base == 0) {
-    kprintf("[kernel] virtio-blk: root disk not present\n");
-    return false;
-  }
-  return false;
+  if (!root_base) { kprintf("[kernel] virtio-blk: root disk not present\n"); }
+  return select_device(root_base);
 }

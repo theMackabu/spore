@@ -32,6 +32,10 @@ void boot_mount_root(const struct spore_boot_info *boot, struct ext2_fs *disk, s
   if (!ramfs_init(&root, boot->modules, app_mode ? 0 : boot->module_count, boot->hhdm_offset)) {
     boot_fail(BOOT_INIT_FAILED, "ramfs initialization failed");
   }
+  if (disk &&
+      !ramfs_add_disks(&root, (uint64_t)disk->block_count * disk->block_size / 512, virtio_blk_boot_sectors())) {
+    boot_fail(BOOT_INIT_FAILED, "cannot publish disk metadata");
+  }
   if (app_mode) {
     const struct spore_boot_module *payload = profile->payload;
     if (!payload) { boot_fail(BOOT_INVALID_PAYLOAD, "app payload missing"); }

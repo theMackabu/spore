@@ -123,6 +123,7 @@ struct ramfs {
   uint32_t device, refs, pins;
   uint64_t page_limit, pages_used;
   uint64_t mount_pages[RAMFS_MOUNT_RUN + 1];
+  char disk_size[2][24];
   bool nosuid, devpts;
   uint16_t pts_mode;
 };
@@ -152,6 +153,7 @@ void ramfs_destroy(struct ramfs *fs);
 bool ramfs_init_tmpfs(struct ramfs *fs, uint64_t hhdm, unsigned mode, uint32_t uid, uint32_t gid);
 bool ramfs_init(struct ramfs *fs, const struct spore_boot_module *modules, uint32_t module_count, uint64_t hhdm_offset);
 uint64_t ramfs_boot_page(const struct ramfs_node *node, uint64_t off);
+bool ramfs_add_disks(struct ramfs *fs, uint64_t root_sectors, uint64_t boot_sectors);
 bool ramfs_add_boot_file(struct ramfs *fs, const char *path, const void *data, uint64_t size, uint16_t mode);
 void ramfs_set_now(uint64_t epoch_sec);
 bool ramfs_lookup_node(const struct ramfs *fs, int root, const char *path, struct ramfs_node *out);

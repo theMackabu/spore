@@ -1,3 +1,4 @@
+#include "drivers/virtio_blk.h"
 #include "init/app.h"
 #include "internal.h"
 
@@ -12,8 +13,6 @@
 
 #include <stddef.h>
 #include <stdint.h>
-
-constexpr int BOOT_IMAGE_BYTES = 16 * 1024 * 1024;
 
 static bool path_is_mount(const char *path, const char *mount) {
   if (!starts_with(path, mount)) { return false; }
@@ -404,7 +403,7 @@ static bool mount_stats(const struct vfs_mount *mount, struct vfs_fs_info *out) 
     }
     break;
   case VFS_DEV_BOOT:
-    out->block_count = BOOT_IMAGE_BYTES / out->block_size;
+    out->block_count = virtio_blk_boot_sectors() / 2;
     break;
   }
   out->magic = mount->magic;

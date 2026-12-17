@@ -11,7 +11,10 @@ bool vfs_path_needs_walk(const char *s, size_t len) {
   // Check components here so relative lookups use the same walk as absolute ones.
   for (size_t i = 0; i + 3 <= len; ++i) {
     if (i && s[i - 1] != '/') { continue; }
-    if ((i + 3 == len || s[i + 3] == '/') && (!kmemcmp(s + i, "dev", 3) || !kmemcmp(s + i, "run", 3))) { return true; }
+    if ((i + 3 == len || s[i + 3] == '/') &&
+        (!kmemcmp(s + i, "sys", 3) || !kmemcmp(s + i, "dev", 3) || !kmemcmp(s + i, "run", 3))) {
+      return true;
+    }
     if (i + 4 <= len && (i + 4 == len || s[i + 4] == '/') &&
         (!kmemcmp(s + i, "proc", 4) || !kmemcmp(s + i, "mtab", 4))) {
       return true;

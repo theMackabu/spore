@@ -100,6 +100,16 @@ static int add_mount(struct ramfs *fs, int root, const char *name, enum ramfs_mo
   return i;
 }
 
+static bool boot_text(struct ramfs *fs, int dir, const char *name, const char *text, uint16_t mode) {
+  int index = ramfs_add_node(fs, dir, name, false, false);
+  if (index < 0) { return false; }
+  struct ramfs_mem_node *node = ramfs_inode_at(fs, index);
+  node->mode = mode;
+  node->ro_data = text;
+  node->size = kstrlen(text);
+  return true;
+}
+
 static bool populate_dev(struct ramfs *fs, int dev) {
   int mounts = ramfs_add_node(fs, dev, "fs", true, true);
   int blk = ramfs_add_node(fs, dev, "blk", true, true);
@@ -129,12 +139,7 @@ static bool populate_dev(struct ramfs *fs, int dev) {
     {"stderr", "/proc/self/fd/2"}, {"procinfo", "/proc/procinfo"}, {"ttys0", "ttyS0"},
   };
   for (size_t i = 0; i < sizeof(links) / sizeof(*links); ++i) {
-    int index = ramfs_add_node(fs, dev, links[i].name, false, false);
-    if (index < 0) { return false; }
-    struct ramfs_mem_node *link = ramfs_inode_at(fs, index);
-    link->mode = 0120777;
-    link->ro_data = (const uint8_t *)links[i].target;
-    link->size = kstrlen(links[i].target);
+    if (!boot_text(fs, dev, links[i].name, links[i].target, 0120777)) { return false; }
   }
   for (unsigned i = 0; i < CELL_PTY_CAP; ++i) {
     char name[12];
@@ -147,6 +152,40 @@ static bool populate_dev(struct ramfs *fs, int dev) {
          add_device(fs, mounts, "tmp", RAMFS_DEV_FS_TMP, READ_ONLY_FILE) &&
          add_device(fs, blk, "root", RAMFS_DEV_BLK_ROOT, BLOCK_DEVICE) &&
          add_device(fs, blk, "boot", RAMFS_DEV_BLK_BOOT, BLOCK_DEVICE);
+}
+
+bool ramfs_add_disks(struct ramfs *fs, uint64_t root_sectors, uint64_t boot_sectors) {
+  int sys = ramfs_find_child(fs, 0, "sys"), dev = ramfs_find_child(fs, 0, "dev");
+  int devices = ramfs_find_child(fs, sys, "devices"), classes = ramfs_find_child(fs, sys, "class");
+  int block = ramfs_add_node(fs, sys, "block", true, true);
+  int by_id = ramfs_add_node(fs, ramfs_add_node(fs, sys, "dev", true, true), "block", true, true);
+  int by_class = ramfs_add_node(fs, classes, "block", true, true);
+  int disks = ramfs_add_node(fs, ramfs_add_node(fs, devices, "virtual", true, true), "block", true, true);
+  for (unsigned i = 0; i < 2; ++i) {
+    uint64_t sectors = i ? boot_sectors : root_sectors;
+    if (!sectors) { continue; }
+    const char *name = i ? "vdb" : "vda";
+    const char *target = i ? "/sys/devices/virtual/block/vdb" : "/sys/devices/virtual/block/vda";
+    int disk = ramfs_add_node(fs, disks, name, true, true);
+    int queue = ramfs_add_node(fs, disk, "queue", true, true);
+    char *size = fs->disk_size[i];
+    size_t n = append_dec(size, sizeof(fs->disk_size[i]), 0, sectors);
+    size[n++] = '\n';
+    size[n] = 0;
+    if (ramfs_add_node(fs, disk, "holders", true, true) < 0 || ramfs_add_node(fs, disk, "slaves", true, true) < 0 ||
+        !add_device(fs, dev, name, i ? RAMFS_DEV_BLK_BOOT : RAMFS_DEV_BLK_ROOT, i ? 0060440 : BLOCK_DEVICE) ||
+        !boot_text(fs, block, name, target, 0120777) || !boot_text(fs, by_class, name, target, 0120777) ||
+        !boot_text(fs, by_id, i ? "254:1" : "254:0", target, 0120777) ||
+        !boot_text(fs, disk, "dev", i ? "254:1\n" : "254:0\n", READ_ONLY_FILE) ||
+        !boot_text(fs, disk, "size", size, READ_ONLY_FILE) ||
+        !boot_text(fs, disk, "ro", i ? "1\n" : "0\n", READ_ONLY_FILE) ||
+        !boot_text(fs, disk, "removable", "0\n", READ_ONLY_FILE) ||
+        !boot_text(fs, queue, "logical_block_size", "512\n", READ_ONLY_FILE) ||
+        !boot_text(fs, queue, "physical_block_size", "512\n", READ_ONLY_FILE)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 static bool populate_proc(struct ramfs *fs, int proc) {

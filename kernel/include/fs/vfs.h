@@ -9,7 +9,7 @@
 #include <stdint.h>
 
 enum {
-  VFS_DEV_EXT2_ROOT = 0x0801,
+  VFS_DEV_EXT2_ROOT = 0xfe00,
   VFS_DEV_DEVFS = 0x0005,
   VFS_DEV_NSFS = 0x0015,
   VFS_DEV_SOCKFS = 0x0016,

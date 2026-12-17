@@ -2,7 +2,7 @@
 #include "drivers/virtio_mmio.h"
 
 struct pci_virtio {
-  uintptr_t common, notify, isr;
+  uintptr_t common, notify, isr, device;
   uint32_t notify_stride, notify_size;
   uint16_t notify_offsets[2];
   unsigned type;
@@ -51,6 +51,7 @@ void virtio_pci_init(void) {
           v->notify_stride = cfg(dev, cap + 16);
         }
         if (type == 3 && size) { v->isr = map_cap(dev, cap, 1); }
+        if (type == 4 && size >= 8) { v->device = map_cap(dev, cap, 8); }
       }
       cap = byte(dev, cap + 1);
     }
@@ -70,6 +71,9 @@ uintptr_t virtio_slot(uint64_t hhdm, unsigned index, uint32_t type) {
 uint32_t virtio_read(uintptr_t base, unsigned reg) {
   struct pci_virtio *v = (void *)base;
   switch (reg) {
+  case VIRTIO_MMIO_CONFIG:
+  case VIRTIO_MMIO_CONFIG + 4:
+    return v->device ? *(volatile uint32_t *)(v->device + (reg - VIRTIO_MMIO_CONFIG)) : 0;
   case VIRTIO_MMIO_DEVICE_FEATURES:
     return REG(32, 4);
   case VIRTIO_MMIO_QUEUE_NUM_MAX:

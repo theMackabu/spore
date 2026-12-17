@@ -224,6 +224,17 @@ bool virtio_blk_read(uint64_t off, void *dst, uint32_t n) {
 bool virtio_blk_write(uint64_t off, const void *p, uint32_t n) {
   return host_disk_write(off, p, n);
 }
+uint64_t virtio_blk_boot_sectors(void) {
+  // The optional firmware image is FAT16. Its BPB holds the sector count.
+  uint8_t bpb[36];
+  if (!host_boot_read(0, bpb, sizeof(bpb))) { return 0; }
+  uint16_t small;
+  uint32_t large;
+  kmemcpy(&small, bpb + 19, sizeof(small));
+  kmemcpy(&large, bpb + 32, sizeof(large));
+  return small ? small : large;
+}
+
 bool virtio_blk_read_boot(uint64_t off, void *p, uint32_t n) {
   return host_boot_read(off, p, n);
 }

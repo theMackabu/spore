@@ -2,6 +2,7 @@
 #include "text.h"
 
 #include "arch/smp.h"
+#include "drivers/virtio_blk.h"
 #include "drivers/virtio_net.h"
 #include "fs/ext2.h"
 #include "fs/mount_namespace.h"
@@ -242,9 +243,13 @@ size_t proc_partitions_text(char *dst, size_t cap) {
                   "major minor  #blocks  name\n"
                   " 254     0   ");
   proc_append_u64(dst, cap, &len, root_blocks);
-  proc_append_str(dst, cap, &len,
-                  "  vda\n"
-                  " 254     1    16384  vdb\n");
+  proc_append_str(dst, cap, &len, "  vda\n");
+  uint64_t boot = virtio_blk_boot_sectors();
+  if (boot) {
+    proc_append_str(dst, cap, &len, " 254     1   ");
+    proc_append_u64(dst, cap, &len, boot / 2);
+    proc_append_str(dst, cap, &len, "  vdb\n");
+  }
   return len;
 }
 
