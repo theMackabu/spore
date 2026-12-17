@@ -25,7 +25,9 @@ void linux_aarch64_syscall(struct trap_frame *frame) {
     } else {
       (void)cell_deliver_pending_signals_current(frame);
     }
-  } else if (tracing && nr == SYS_EXECVE && t == cell_current_thread_internal() && t->state == THREAD_RUNNABLE) {
-    trace_leave(t, frame, false, true);
+  } else if (tracing && t == cell_current_thread_internal() && t->state == THREAD_RUNNABLE) {
+    // Signal frame changes and exec can replace the registers without
+    // switching tasks. They still complete the traced syscall.
+    if (nr == SYS_EXECVE || t->trace.syscalls) { trace_leave(t, frame, false, nr == SYS_EXECVE); }
   }
 }

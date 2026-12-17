@@ -22,6 +22,26 @@ enum {
   CLONE_CHILD_SETTID = 0x01000000,
 };
 
+static int trace_new_task(struct thread *child, struct trap_frame *frame, enum trace_creation event) {
+#ifndef SPORE_NATIVE_PORT
+  if (!cell_current_thread_internal()->trace.parent) { return 0; }
+  int rc = trace_spawn(child, frame, event);
+  if (rc < 0 && rc != CELL_SWITCHED) {
+    if (child->tid == child->domain->id) {
+      cell_destroy_domain(child->domain);
+    } else {
+      cell_release_thread(child);
+    }
+  }
+  return rc;
+#else
+  (void)child;
+  (void)frame;
+  (void)event;
+  return 0;
+#endif
+}
+
 static void inherit_fork_context(struct thread *child, const struct thread *parent) {
   child->state = THREAD_RUNNABLE;
   child->tf = parent->tf;
@@ -92,6 +112,8 @@ int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, 
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child_domain->id));
   copy_cstr(child_domain->name, sizeof(child_domain->name), cell_current_name());
+  int traced = trace_new_task(child_thread, frame, (flags & 255) == 17 ? TRACE_FORK : TRACE_CLONE);
+  if (traced) { return traced; }
   smp_notify();
   return pidns_self_view(child_domain->id);
 }
@@ -150,6 +172,8 @@ int cell_vfork_current(struct trap_frame *frame, uint64_t newsp, uint64_t flags,
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child->id));
   trap_set_result(frame, (uint64_t)pidns_self_view(child->id));
   copy_cstr(child->name, sizeof(child->name), cell_current_name());
+  int traced = trace_new_task(child_thread, frame, TRACE_VFORK);
+  if (traced) { return traced; }
   cell_current_thread_internal()->running_cpu = -1;
   cell_current_thread_internal()->wait.reason = WAIT_VFORK;
   cell_current_thread_internal()->wait.target = child->id;
@@ -193,6 +217,8 @@ int cell_clone_thread_current(struct trap_frame *frame, uint64_t flags, uint64_t
     if (as != NULL) { (void)vmm_copy_to_user(as, child_tid, &tid, sizeof(tid)); }
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(thread->tid));
+  int traced = trace_new_task(thread, frame, TRACE_CLONE);
+  if (traced) { return traced; }
   smp_notify();
   return pidns_self_view(thread->tid);
 }

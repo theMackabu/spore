@@ -268,6 +268,8 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
   goto l_unknown;
 
 l_sched_yield:
+  // A syscall-exit stop already yields to the scheduler.
+  if (cell_current_thread_internal()->trace.syscalls) { return 0; }
   trap_set_result(f, 0);
   cell_schedule(f);
   return SYSCALL_SWITCHED;

@@ -18,6 +18,11 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
     if (thread != NULL && thread != cell_current_thread_internal() && thread->domain == domain) {
       cell_reparent_children(domain, thread->tid, cell_current_tid());
       if (thread->tid != domain->id) { cell_pidfd_thread_exit(domain, thread->tid); }
+      if (thread->tid == domain->id) {
+        cell_trace_unlink(thread);
+      } else {
+        cell_trace_exit(thread, 0);
+      }
       cell_clear_wait(thread);
       pidns_drop_id(thread->pid_entry);
       thread->pid_entry = NULL;
@@ -34,6 +39,7 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
 
   arch_init_user_frame(frame, entry, sp, cell_domain_as(domain)->freebsd_abi);
   struct thread *thread = cell_current_thread_internal();
+  cell_trace_exec(thread);
   if (thread->tid != domain->id) {
     cell_pidfd_thread_exit(domain, thread->tid);
     for (size_t i = 0; i < cell_domain_slot_limit(); ++i) {

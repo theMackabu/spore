@@ -83,6 +83,7 @@ static void terminate_domain_by_signal(struct domain *domain, int signal) {
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *thread = cell_thread_slot(i);
     if (thread != NULL && thread->domain == domain) {
+      cell_trace_exit(thread, signal);
       cell_clear_wait(thread);
       thread->state = THREAD_ZOMBIE;
       if (thread->running_cpu < 0) { thread->running_cpu = -1; }
@@ -278,6 +279,9 @@ static void dispatch_parent_notifications(void) {
 }
 
 void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor_tid) {
+#ifndef SPORE_NATIVE_PORT
+  if (!survivor_tid) { cell_trace_detach_all(parent); }
+#endif
   if (!survivor_tid && !exiting_tid && pidns_mark_dead(parent)) {
     static bool sweeping;
     if (!sweeping) {
@@ -310,12 +314,6 @@ void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor
       cell_reap_namespace_orphan(child);
       continue;
     }
-#ifndef SPORE_NATIVE_PORT
-    if (!survivor_tid) {
-      struct thread *leader = cell_find_thread(child->id);
-      if (leader && leader->trace.parent == parent->id) { trace_forget(leader); }
-    }
-#endif
     child->parent_id = adopt_pid;
     child->parent_tid = adopt_tid;
     if (!survivor_tid) { child->exit_signal = SIGCHLD; }

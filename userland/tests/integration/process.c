@@ -198,6 +198,35 @@ static int trace_child(void) {
   return waitpid(pid, &status, 0) == pid && ok && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
 
+static int trace_creation(int event) {
+  pid_t pid = fork();
+  if (pid < 0) { return 0; }
+  if (pid == 0) {
+    if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) || raise(SIGSTOP)) { _exit(1); }
+    pid_t child = event == PTRACE_EVENT_VFORK ? vfork() : fork();
+    if (child == 0) { _exit(7); }
+    int status;
+    _exit(child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 7 ? 0 : 2);
+  }
+  int status;
+  unsigned long child = 0;
+  if (waitpid(pid, &status, 0) != pid || !WIFSTOPPED(status) ||
+      ptrace(PTRACE_SETOPTIONS, pid, NULL, PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK) ||
+      ptrace(PTRACE_CONT, pid, NULL, NULL) || waitpid(pid, &status, 0) != pid || !WIFSTOPPED(status) ||
+      WSTOPSIG(status) != SIGTRAP || (status >> 16) != event || ptrace(PTRACE_GETEVENTMSG, pid, NULL, &child) ||
+      !child || child == (unsigned long)pid || ptrace(PTRACE_CONT, pid, NULL, NULL) ||
+      waitpid(child, &status, 0) != (pid_t)child || !WIFSTOPPED(status) || WSTOPSIG(status) != SIGSTOP ||
+      ptrace(PTRACE_CONT, child, NULL, NULL)) {
+    if (child) { kill(child, SIGKILL); }
+    kill(pid, SIGKILL);
+    return 0;
+  }
+  // Wait for the real parent first. It must be able to reap its child even
+  // before the tracer consumes the separate notification.
+  return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && !WEXITSTATUS(status) &&
+         waitpid(child, &status, 0) == (pid_t)child && WIFEXITED(status) && WEXITSTATUS(status) == 7;
+}
+
 int integration_exec_demo(void) {
   pid_t pid = fork();
   if (pid < 0) { return 0; }
@@ -209,7 +238,8 @@ int integration_exec_demo(void) {
   }
   int status = 0;
   pid_t got = waitpid(pid, &status, 0);
-  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && trace_child();
+  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && trace_child() &&
+           trace_creation(PTRACE_EVENT_FORK) && trace_creation(PTRACE_EVENT_VFORK);
   printf("[spore] execve demo: child exit 42: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

@@ -19,11 +19,16 @@ Linux applications can also submit batches through io_uring. [Ring operations an
 
 On AArch64, a single-threaded child can use `PTRACE_TRACEME` to opt in to tracing
 by its direct parent. Spore checks credentials, dumpability and process policy.
-The parent uses `wait4` to observe stops and can inspect registers and memory while
-the child is stopped. Traced execs ignore set-user-ID and set-group-ID bits.
+The tracer uses `wait4` to observe stops and can inspect registers and memory while
+the child is stopped. Each stop includes current resource usage when requested.
+Traced execs ignore set-user-ID and set-group-ID bits.
+
+The fork, vfork and clone options extend tracing to newly created descendants
+and threads. The tracer receives the new task ID and its initial stop. The
+process that created the child can still wait for its exit status independently.
 
 The native AArch64 kernel also supports breakpoints and single steps for library
 tracing. Breakpoints use a private copy of each affected read-only executable page.
 Spore restores the original pages on detach and before sharing or cloning the address
-space. Attaching to an existing process, following forks or threads, changing register
+space. Attaching to an existing process, changing register
 values and arbitrary memory writes are unsupported. [AArch64 tracing](../../kernel/abi/linux/aarch64/trace.c)

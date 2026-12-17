@@ -28,7 +28,9 @@ Linux userspace headers under `/usr/include`. The default `/etc/localtime` point
 Run `ss -lnt` for TCP listeners, `ss -xl` for listening Unix sockets, `lsblk` for block
 devices and `dmesg` for kernel messages. On the native AArch64 guest, launch a command
 under `strace /bin/echo hello` or `ltrace -e strcmp /bin/echo hello` to inspect system
-or library calls. [Tracing limits](../kernel/abi.md#tracing-a-command)
+or library calls. Use `strace -f` to follow new processes and threads and `strace -c`
+to summarize system CPU time. Add `-w` to measure elapsed time instead.
+[Tracing limits](../kernel/abi.md#tracing-a-command)
 
 ## Nix
 

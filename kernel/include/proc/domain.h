@@ -80,6 +80,7 @@ struct domain {
   uint64_t pending_signals;
   struct siginfo_fields64 pending_child;
   struct parent_notifications *parent_notifications;
+  struct trace_target *tracees;
 };
 
 static inline struct open_file *cell_file_at(const struct domain *domain, uint64_t fd) {
