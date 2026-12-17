@@ -1,9 +1,9 @@
 #include "abi/linux/shared/open.h"
-#include "drivers/virtio_net.h"
 #include "exec/stack.h"
 #include "fs/mount_namespace.h"
 #include "fs/procfs.h"
 #include "proc/pid_namespace.h"
+#include "stream.h"
 
 #include "arch/cpuinfo.h"
 #include "arch/smp.h"
@@ -13,9 +13,6 @@
 #include "lib/mem.h"
 #include "lib/random.h"
 #include "mm/pmm.h"
-#include "net/net.h"
-#include "net/socket.h"
-#include "net/unix.h"
 #include "proc/accounting.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
@@ -29,6 +26,31 @@
 #include "tty/tty.h"
 
 #include <stddef.h>
+
+int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len) {
+  if (out->offset >= text_len) { return 0; }
+  size_t chunk = text_len - out->offset;
+  if (chunk > out->len) { chunk = out->len; }
+  return vmm_copy_to_user(cell_domain_as(out->domain), out->buf, text + out->offset, chunk) ? (int64_t)chunk : -14;
+}
+
+// Skip whole records until the requested byte offset, then copy only what fits.
+void proc_emit(struct proc_read *cursor, const char *data, size_t size) {
+  if (cursor->offset >= size) {
+    cursor->offset -= size;
+    return;
+  }
+  int64_t n = read_text_device(cursor, data, size);
+  if (n < 0) {
+    if (!cursor->copied) { cursor->copied = n; }
+    cursor->len = 0;
+    return;
+  }
+  cursor->copied += n;
+  cursor->buf += n;
+  cursor->len -= n;
+  cursor->offset = 0;
+}
 
 static const char *thread_state_text(enum thread_state state) {
   switch (state) {
@@ -116,13 +138,16 @@ static const char *domain_wait_text(const struct domain *domain) {
   return "-";
 }
 
-static size_t procinfo_text(char *dst, size_t cap) {
-  size_t len = 0;
+static int64_t read_procinfo(struct proc_read cursor) {
+  char dst[1280];
+  size_t cap = sizeof(dst), len = 0;
   proc_append_str(dst, cap, &len,
                   "pid ppid state wait vsz_pages rss_pages minflt majflt cpu_ticks age_ticks budget_remaining "
                   "budget_max unsupported_syscalls last_unsupported_syscall unsupported_ioctls last_unsupported_ioctl "
                   "name exec_path cwd cmdline\n");
-  for (size_t i = 0, limit = cell_domain_slot_limit(); i < limit; ++i) {
+  proc_emit(&cursor, dst, len);
+  for (size_t i = 0, limit = cell_domain_slot_limit(); cursor.len && i < limit; ++i) {
+    len = 0;
     const struct domain *domain = cell_domain_slot(i);
     if (domain == NULL || !domain->used || !pidns_self_view(domain->id)) { continue; }
     struct cell_memory_accounting mem = {0};
@@ -167,8 +192,9 @@ static size_t procinfo_text(char *dst, size_t cap) {
     proc_append_char(dst, cap, &len, ' ');
     proc_append_str(dst, cap, &len, domain->cmdline[0] == '\0' ? domain->name : domain->cmdline);
     proc_append_char(dst, cap, &len, '\n');
+    proc_emit(&cursor, dst, len);
   }
-  return len;
+  return cursor.copied;
 }
 
 struct proc_task {
@@ -331,13 +357,6 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   return len;
 }
 
-struct proc_read {
-  struct domain *domain;
-  uint64_t buf, len, offset;
-};
-
-static int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len);
-
 static int64_t read_exec_data(struct open_file *file, const struct proc_read *out) {
   const struct domain *target = cell_find_domain(file->node.proc.pid);
   if (target == NULL || target->zombie) { return 0; }
@@ -476,224 +495,16 @@ static size_t proc_pid_exe_text(char *dst, size_t cap, const struct proc_task *t
   return len;
 }
 
-static int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len) {
-  if (out->offset >= text_len) { return 0; }
-  size_t chunk = text_len - out->offset;
-  if (chunk > out->len) { chunk = out->len; }
-  return vmm_copy_to_user(cell_domain_as(out->domain), out->buf, text + out->offset, chunk) ? (int64_t)chunk : -14;
-}
-
-static void map_hex(char *buf, size_t cap, size_t *n, uint64_t x, size_t width) {
-  while (width < 16 && (x >> (width * 4))) {
-    ++width;
-  }
-  proc_append_hex_digits(buf, cap, n, x, width);
-}
-
-static size_t map_line(char *buf, size_t cap, const struct domain *d, const struct vma *v, uint64_t end,
-                       const struct vmm_rss *rss, bool rollup) {
-  size_t n = 0;
-  bool file = !rollup && v->type == VMA_FILE;
-  const char *path = "";
-  if (rollup) {
-    path = "[rollup]";
-  } else if (file) {
-    path = v->path[0] ? v->path : d->exec_path;
-  } else if (v->type == VMA_STACK) {
-    path = "[stack]";
-  } else if (v->start == USER_STACK_TOP) {
-    path = "[sigpage]";
-  } else if (v->start < d->mm->as.brk_current && v->end > d->mm->as.brk_base) {
-    path = "[heap]";
-  }
-  map_hex(buf, cap, &n, v->start, 8);
-  proc_append_char(buf, cap, &n, '-');
-  map_hex(buf, cap, &n, end, 8);
-  proc_append_char(buf, cap, &n, ' ');
-  uint32_t prot = rollup ? 0 : v->prot;
-  proc_append_char(buf, cap, &n, prot & VMM_USER_READ ? 'r' : '-');
-  proc_append_char(buf, cap, &n, prot & VMM_USER_WRITE ? 'w' : '-');
-  proc_append_char(buf, cap, &n, prot & VMM_USER_EXEC ? 'x' : '-');
-  proc_append_char(buf, cap, &n, !rollup && (v->flags & 1) ? 's' : 'p');
-  proc_append_char(buf, cap, &n, ' ');
-  map_hex(buf, cap, &n, file ? v->file_offset + v->start - v->file_start : 0, 8);
-  proc_append_char(buf, cap, &n, ' ');
-  uint64_t dev = file ? v->file_node.dev_id : 0;
-  map_hex(buf, cap, &n, dev >> 8, 2);
-  proc_append_char(buf, cap, &n, ':');
-  map_hex(buf, cap, &n, dev & 255, 2);
-  proc_append_char(buf, cap, &n, ' ');
-  proc_append_u64(buf, cap, &n, file ? v->file_node.ino : 0);
-  if (*path) {
-    proc_append_char(buf, cap, &n, ' ');
-    while (*path) {
-      if (*path == '\n') {
-        proc_append_str(buf, cap, &n, "\\012");
-      } else {
-        proc_append_char(buf, cap, &n, *path);
-      }
-      ++path;
-    }
-  }
-  proc_append_char(buf, cap, &n, '\n');
-  if (rss) {
-    if (!rollup) {
-      proc_append_str(buf, cap, &n, "Size: ");
-      proc_append_u64(buf, cap, &n, (end - v->start) / 1024);
-      proc_append_str(buf, cap, &n, " kB\nKernelPageSize: 4 kB\nMMUPageSize: 4 kB\n");
-    }
-    proc_append_str(buf, cap, &n, "Rss: ");
-    proc_append_u64(buf, cap, &n, rss->resident * (PAGE_SIZE / 1024));
-    proc_append_str(buf, cap, &n, " kB\nPss: ");
-    proc_append_u64(buf, cap, &n, rss->proportional_bytes / 1024);
-    proc_append_str(buf, cap, &n, " kB\nAnonymous: ");
-    proc_append_u64(buf, cap, &n, rss->anonymous * (PAGE_SIZE / 1024));
-    proc_append_str(buf, cap, &n, " kB\nSwap: 0 kB\nSwapPss: 0 kB\n");
-  }
-  return n;
-}
-
-static int64_t read_maps(const struct proc_read *out, const struct domain *d, enum ramfs_device kind) {
-  if (!vfs_proc_may_inspect(d)) { return -13; }
-  if (!d->mm || d->zombie) { return 0; }
-  const struct vma_list *list = &d->mm->vmas;
-  bool rollup = kind == RAMFS_DEV_PROC_PID_ROLLUP;
-  bool detail = kind != RAMFS_DEV_PROC_PID_MAPS;
-  struct vmm_rss rss = {0};
-  struct proc_read cursor = *out;
-  for (size_t i = 0; i < list->count && cursor.len; ++i) {
-    const struct vma *v = vma_at(list, i);
-    if (detail) {
-      if (!rollup) { rss = (struct vmm_rss){0}; }
-      vmm_count_rss(&d->mm->as, v->start, v->end, &rss);
-      if (rollup && i + 1 < list->count) { continue; }
-    }
-    char line[4 * CELL_PATH_MAX + 384];
-    size_t n = map_line(line, sizeof(line), d, rollup ? vma_at(list, 0) : v, v->end, detail ? &rss : NULL, rollup);
-    if (cursor.offset >= n) {
-      cursor.offset -= n;
-      continue;
-    }
-    int64_t wrote = read_text_device(&cursor, line, n);
-    if (wrote < 0) { return cursor.len == out->len ? wrote : (int64_t)(out->len - cursor.len); }
-    cursor.len -= wrote;
-    cursor.buf += wrote;
-    cursor.offset = 0;
-  }
-  return out->len - cursor.len;
-}
-
-static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum ramfs_device kind, unsigned slot) {
-  size_t n = 0;
-  bool datagram = f->type == OPEN_SOCKET && f->socket_proto == UNIX_DGRAM_PROTOCOL;
-  if (kind == RAMFS_DEV_NET_UNIX) {
-    if (!datagram && f->type == OPEN_SOCKET) { return 0; }
-    proc_append_str(buf, cap, &n, "0000000000000000: ");
-    proc_append_hex_digits(buf, cap, &n, f->refcount, 8);
-    proc_append_str(buf, cap, &n, f->type == OPEN_UNIX_LISTENER ? " 00000000 00010000 " : " 00000000 00000000 ");
-    proc_append_str(buf, cap, &n, datagram ? "0002 " : "0001 ");
-    proc_append_str(buf, cap, &n, (!datagram && f->unix_connected) ? "03 " : "01 ");
-    proc_append_u64(buf, cap, &n, f->file_id);
-    if (f->path[0]) {
-      proc_append_char(buf, cap, &n, ' ');
-      proc_append_str(buf, cap, &n, f->path);
-    }
-    proc_append_char(buf, cap, &n, '\n');
-    return n;
-  }
-  bool tcp = kind == RAMFS_DEV_NET_TCP;
-  if (f->type != OPEN_SOCKET || f->socket_proto != (tcp ? NET_IP_TCP : NET_IP_UDP)) { return 0; }
-  uint16_t port = tcp ? f->tcp_local_port : f->udp_local_port;
-  unsigned state = tcp ? tcp_linux_state(f) : (f->udp_connected ? 1 : 7);
-  if (!port || (tcp && state == 7)) { return 0; }
-  uint32_t peer = tcp ? f->tcp_remote_ip : f->udp_remote_ip;
-  uint32_t local = f->bound_ip;
-  if (!local && peer) {
-    struct net_config cfg;
-    net_get_config(&cfg);
-    local = net_is_loopback_addr(peer) ? peer : cfg.local_ip;
-  }
-  proc_append_str(buf, cap, &n, "  ");
-  proc_append_u64(buf, cap, &n, slot);
-  proc_append_str(buf, cap, &n, ": ");
-  proc_append_hex_digits(buf, cap, &n, local, 8);
-  proc_append_char(buf, cap, &n, ':');
-  proc_append_hex_digits(buf, cap, &n, port, 4);
-  proc_append_char(buf, cap, &n, ' ');
-  proc_append_hex_digits(buf, cap, &n, peer, 8);
-  proc_append_char(buf, cap, &n, ':');
-  proc_append_hex_digits(buf, cap, &n, tcp ? f->tcp_remote_port : f->udp_remote_port, 4);
-  proc_append_char(buf, cap, &n, ' ');
-  proc_append_hex_digits(buf, cap, &n, state, 2);
-  proc_append_char(buf, cap, &n, ' ');
-  proc_append_hex_digits(buf, cap, &n, tcp ? f->tcp_tx_bytes : 0, 8);
-  proc_append_char(buf, cap, &n, ':');
-  proc_append_hex_digits(buf, cap, &n,
-                         tcp ? (state == 10 ? f->tcp_pending_count : tcp_rx_available(f)) : f->dgram_rx_bytes, 8);
-  proc_append_str(buf, cap, &n, " 00:00000000 00000000 ");
-  proc_append_u64(buf, cap, &n, userns_visible(cell_current_domain_internal()->user_ns, false, f->socket_uid));
-  proc_append_str(buf, cap, &n, " 0 ");
-  proc_append_u64(buf, cap, &n, f->file_id);
-  proc_append_char(buf, cap, &n, '\n');
-  return n;
-}
-
-static int64_t read_sockets(struct proc_read cursor, enum ramfs_device kind) {
-  const char *header =
-    kind == RAMFS_DEV_NET_UNIX
-      ? "Num       RefCount Protocol Flags    Type St Inode Path\n"
-      : "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n";
-  const struct open_file *f = socket_first();
-  unsigned slot = 0;
-  size_t total = 0;
-  char line[512];
-  const char *data = header;
-  size_t length = kstrlen(data);
-  for (;;) {
-    if (cursor.offset >= length) {
-      cursor.offset -= length;
-    } else {
-      int64_t n = read_text_device(&cursor, data, length);
-      if (n < 0) { return total ? (int64_t)total : n; }
-      total += n;
-      cursor.buf += n;
-      cursor.len -= n;
-      cursor.offset = 0;
-    }
-    if (!cursor.len || kind == RAMFS_DEV_NET_EMPTY) { break; }
-    length = 0;
-    while (f && !length) {
-      if (f->net_ns == cursor.domain->net_ns) { length = socket_line(line, sizeof(line), f, kind, slot); }
-      f = f->proc_next;
-    }
-    if (!length) { break; }
-    ++slot;
-    data = line;
-  }
-  return total;
-}
-
 static int64_t read_mounts(const struct proc_read *out, const struct domain *target, bool info) {
   if (!target) { return 0; }
-  size_t copied = 0;
-  uint64_t skip = out->offset;
+  struct proc_read cursor = *out;
   const struct vfs_mount *m;
-  for (size_t i = 0; copied < out->len && (m = vfs_domain_mount_at(target, i)); ++i) {
+  for (size_t i = 0; cursor.len && (m = vfs_domain_mount_at(target, i)); ++i) {
     char line[8 * CELL_PATH_MAX + 160];
     size_t length = proc_mount_line(line, sizeof(line), m, info);
-    if (skip >= length) {
-      skip -= length;
-      continue;
-    }
-    size_t n = length - skip;
-    if (n > out->len - copied) { n = out->len - copied; }
-    if (!vmm_copy_to_user(cell_domain_as(out->domain), out->buf + copied, line + skip, n)) {
-      return copied ? (int64_t)copied : -14;
-    }
-    copied += n;
-    skip = 0;
+    proc_emit(&cursor, line, length);
   }
-  return copied;
+  return cursor.copied;
 }
 
 static int64_t read_generated_device(const struct proc_read *out, size_t (*fill)(char *, size_t)) {
@@ -703,7 +514,7 @@ static int64_t read_generated_device(const struct proc_read *out, size_t (*fill)
 }
 
 static int64_t read_group(struct proc_read cursor, bool threads) {
-  size_t n = 0, count = threads ? cell_thread_slot_limit() : cell_domain_slot_limit();
+  size_t count = threads ? cell_thread_slot_limit() : cell_domain_slot_limit();
   for (size_t i = 0; i < count && cursor.len; ++i) {
     int id;
     if (threads) {
@@ -721,56 +532,9 @@ static int64_t read_group(struct proc_read cursor, bool threads) {
     size_t len = 0;
     proc_append_u64(line, sizeof(line), &len, id);
     proc_append_char(line, sizeof(line), &len, '\n');
-    if (cursor.offset >= len) {
-      cursor.offset -= len;
-      continue;
-    }
-    int64_t result = read_text_device(&cursor, line, len);
-    if (result < 0) { return n ? (int64_t)n : result; }
-    n += result;
-    cursor.len -= result;
-    cursor.buf += result;
-    cursor.offset = 0;
+    proc_emit(&cursor, line, len);
   }
-  return n;
-}
-
-static int64_t read_interface(const struct proc_read *out, const struct vfs_node *node) {
-  bool lo = node->device == RAMFS_DEV_SYS_NET_LO;
-  const struct net_namespace *ns = out->domain->net_ns;
-  if (!lo && ns) { return -2; }
-  struct net_config cfg;
-  net_get_config(&cfg);
-  bool up = lo ? (!ns || ns->lo_up) : cfg.local_ip != 0;
-  const char *attr = node->ramfs.name;
-  char text[40];
-  size_t len = 0;
-  if (str_eq(attr, "address")) {
-    for (int i = 0; i < 6; ++i) {
-      if (i) { proc_append_char(text, sizeof(text), &len, ':'); }
-      proc_append_hex_digits(text, sizeof(text), &len, lo ? 0 : net_local_mac[i], 2);
-    }
-  } else if (str_eq(attr, "operstate")) {
-    proc_append_str(text, sizeof(text), &len, up ? "up" : "down");
-  } else if (str_eq(attr, "flags")) {
-    proc_append_hex(text, sizeof(text), &len, (lo ? 8 : 0x1002) | up, 4);
-  } else {
-    unsigned value = 0;
-    if (str_eq(attr, "ifindex")) {
-      value = lo ? 1 : 2;
-    } else if (str_eq(attr, "type")) {
-      value = lo ? 772 : 1;
-    } else if (str_eq(attr, "mtu")) {
-      value = lo ? 65536 : 1500;
-    } else if (str_eq(attr, "carrier")) {
-      value = up;
-    } else if (str_eq(attr, "tx_queue_len")) {
-      value = lo ? 0 : VIRTIO_NET_QUEUE_SIZE;
-    }
-    proc_append_u64(text, sizeof(text), &len, value);
-  }
-  proc_append_char(text, sizeof(text), &len, '\n');
-  return read_text_device(out, text, len);
+  return cursor.copied;
 }
 
 static bool sys_cpu_in_set(uint32_t cpu, enum ramfs_device device) {
@@ -865,10 +629,10 @@ static int64_t read_generated_pid_device(struct open_file *file, const struct pr
 int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, uint64_t buf, uint64_t len,
                                 uint64_t offset) {
   if (file->node.backend == VFS_PROC && !pidns_self_view(file->node.proc.pid)) { return -2; }
-  struct proc_read out = {domain, buf, len, offset};
+  struct proc_read out = {.domain = domain, .buf = buf, .len = len, .offset = offset};
   switch (file->node.device) {
   case RAMFS_DEV_PROCINFO:
-    return read_generated_device(&out, procinfo_text);
+    return read_procinfo(out);
   case RAMFS_DEV_MEMINFO:
     return read_generated_device(&out, proc_meminfo_text);
   case RAMFS_DEV_CPUINFO:
