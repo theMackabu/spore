@@ -19,7 +19,7 @@ int64_t sys_memfd_create(uint64_t name_addr, uint64_t flags) {
   kmemcpy(display + prefix + len - 1, " (deleted)", sizeof(" (deleted)"));
   struct vfs_node dir, node;
   if (!vfs_lookup("/run", &dir)) { return -ENOENT; }
-  int rc = vfs_tmpfile(&dir, 0777, cell_current_euid(), cell_current_egid(), false, &node);
+  int rc = vfs_tmpfile(&dir, 0777, cell_current_fsuid(), cell_current_fsgid(), false, &node);
   if (rc) { return rc; }
   uint32_t open_flags = LINUX_O_RDWR | ((flags & MFD_CLOEXEC) ? LINUX_O_CLOEXEC : 0);
   int fd = vfs_set_sealable(&node, flags & MFD_ALLOW_SEALING)

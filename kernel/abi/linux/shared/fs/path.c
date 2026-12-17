@@ -182,7 +182,7 @@ int syscall_may_change_entry(char *path, bool replacing) {
     struct vfs_node existing;
     return !replacing && vfs_lstat(path, &existing) ? -EEXIST : -EACCES;
   }
-  uint32_t euid = cell_current_euid();
+  uint32_t euid = cell_current_fsuid();
   if (replacing && (parent.mode & 01000u) && !cell_capable(CAP_FOWNER) && euid != parent.uid) {
     struct vfs_node victim;
     if (vfs_lstat(path, &victim) && euid != victim.uid) { return -EPERM; }
@@ -195,7 +195,7 @@ bool syscall_node_access_allowed(const struct vfs_node *node, uint64_t mask) {
   if (cell_capable(CAP_DAC_OVERRIDE) && (!(mask & X_OK) || node->is_dir || (node->mode & 0111))) { return true; }
   if (cell_capable(CAP_DAC_READ_SEARCH) && !(mask & W_OK) && (!(mask & X_OK) || node->is_dir)) { return true; }
   uint32_t bits = node->mode & 0777u;
-  if (cell_current_euid() == node->uid) {
+  if (cell_current_fsuid() == node->uid) {
     bits >>= 6;
   } else if (cell_in_group(node->gid)) {
     bits >>= 3;

@@ -328,7 +328,7 @@ uint32_t cell_current_egid(void) {
 bool cell_in_group(uint32_t gid) {
   struct domain *domain = cell_current_domain_internal();
   if (domain == NULL) { return false; }
-  if (gid == domain->egid) { return true; }
+  if (gid == cell_current_fsgid()) { return true; }
   for (unsigned i = 0; i < domain->group_count; ++i) {
     if (domain->groups[i] == gid) { return true; }
   }
@@ -337,6 +337,26 @@ bool cell_in_group(uint32_t gid) {
 
 static bool held_id(uint32_t id, uint32_t real, uint32_t effective, uint32_t saved) {
   return id == UINT32_MAX || id == real || id == effective || id == saved;
+}
+
+uint32_t cell_current_fsuid(void) {
+  return cell_current_thread_internal()->fsuid;
+}
+uint32_t cell_current_fsgid(void) {
+  return cell_current_thread_internal()->fsgid;
+}
+
+uint32_t cell_setfsid(bool group, uint32_t id) {
+  struct thread *t = cell_current_thread_internal();
+  const struct domain *d = t->domain;
+  uint32_t *current = group ? &t->fsgid : &t->fsuid;
+  uint32_t old = userns_visible(d->user_ns, group, *current);
+  if (id == UINT32_MAX || !userns_translate(d->user_ns, group, id, &id)) { return old; }
+  if ((group ? held_id(id, d->gid, d->egid, d->saved_gid) : held_id(id, d->uid, d->euid, d->saved_uid)) ||
+      cell_capable(group ? CAP_SETGID : CAP_SETUID)) {
+    *current = id;
+  }
+  return old;
 }
 
 int cell_setres_ids(bool group, uint32_t real, uint32_t effective, uint32_t saved) {
@@ -361,6 +381,15 @@ int cell_setres_ids(bool group, uint32_t real, uint32_t effective, uint32_t save
   if (real != UINT32_MAX) { *real_id = real; }
   if (effective != UINT32_MAX) { *effective_id = effective; }
   if (saved != UINT32_MAX) { *saved_id = saved; }
+  for (size_t i = 0; i < cell_thread_slot_limit(); ++i) {
+    struct thread *t = cell_thread_slot(i);
+    if (!t || t->domain != domain) { continue; }
+    if (group) {
+      t->fsgid = *effective_id;
+    } else {
+      t->fsuid = *effective_id;
+    }
+  }
   if (!group) { cell_caps_after_setuid(domain, old_euid, had_root); }
   return 0;
 }
@@ -391,6 +420,8 @@ void cell_apply_exec_creds(uint32_t mode, uint32_t uid, uint32_t gid) {
   if ((mode & 02000u) != 0) { domain->egid = gid; }
   domain->saved_uid = domain->euid;
   domain->saved_gid = domain->egid;
+  cell_current_thread_internal()->fsuid = domain->euid;
+  cell_current_thread_internal()->fsgid = domain->egid;
   cell_caps_after_exec(domain);
 }
 

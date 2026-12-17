@@ -67,7 +67,7 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
     if (!vfs_lookup(path, &dir)) { return -ENOENT; }
     if (!dir.is_dir) { return -ENOTDIR; }
     if (!syscall_node_access_allowed(&dir, W_OK | X_OK)) { return -EACCES; }
-    int rc = vfs_tmpfile(&dir, cell_creation_mode(mode), cell_current_euid(), cell_current_egid(),
+    int rc = vfs_tmpfile(&dir, cell_creation_mode(mode), cell_current_fsuid(), cell_current_fsgid(),
                          (flags & O_EXCL) == 0, &tmp);
     if (rc < 0) { return rc; }
     size_t len = kstrlen(name.visible);
@@ -108,7 +108,7 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
     rc = syscall_may_change_entry(path, false);
     if (rc) { return rc; }
     if (!vfs_create(path, cell_creation_mode(mode), &node)) { return -ENOENT; }
-    (void)vfs_chown_node(&node, cell_current_euid(), cell_current_egid());
+    (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());
     if (!vfs_refresh(&node, &node)) { return -EIO; }
   } else {
     if ((access & W_OK) && (node.is_dir || (node.mode & S_IFMT) == S_IFREG) && vfs_readonly_node(&node)) { return -30; }

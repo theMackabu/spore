@@ -140,6 +140,8 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_RT_SIGACTION] = &&l_rt_sigaction,
     [SYS_RT_SIGPROCMASK] = &&l_rt_sigprocmask,
     [SYS_RT_SIGRETURN] = &&l_rt_sigreturn,
+    [SYS_SETFSUID] = &&l_setfsid,
+    [SYS_SETFSGID] = &&l_setfsid,
     [SYS_TIMES] = &&l_times,
     [SYS_SETGID] = &&l_setgid,
     [SYS_SETUID] = &&l_setuid,
@@ -382,6 +384,8 @@ l_sigaltstack:
   return sys_sigaltstack(f, a0, a1);
 l_setitimer:
   return sys_setitimer(a0, a1, a2);
+l_setfsid:
+  return cell_setfsid(nr == SYS_SETFSGID, a0);
 l_times:
   return sys_times(a0);
 l_spore_snapshot:

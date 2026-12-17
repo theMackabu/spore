@@ -58,7 +58,7 @@ int64_t sys_utimensat(uint64_t dirfd, uint64_t path_addr, uint64_t times_addr, u
   struct attr_target target;
   int rc = attr_target(dirfd, path_addr, flags, !path_addr, &target);
   if (rc) { return rc; }
-  if (!cell_capable(CAP_FOWNER) && cell_current_euid() != target.node.uid) {
+  if (!cell_capable(CAP_FOWNER) && cell_current_fsuid() != target.node.uid) {
     if (times[0].tv_nsec != NOW || times[1].tv_nsec != NOW) { return -EPERM; }
     if (!syscall_node_access_allowed(&target.node, W_OK)) { return -EACCES; }
   }
@@ -81,7 +81,7 @@ static int chmod_target(uint64_t fd, uint64_t addr, uint64_t flags, bool descrip
   int rc = attr_target(fd, addr, flags, descriptor, &target);
   if (rc) { return rc; }
   if ((target.node.mode & S_IFMT) == S_IFLNK) { return -95; }
-  if (cell_current_euid() != target.node.uid && !cell_capable(CAP_FOWNER)) { return -EPERM; }
+  if (cell_current_fsuid() != target.node.uid && !cell_capable(CAP_FOWNER)) { return -EPERM; }
   if (!cell_in_group(target.node.gid) && !cell_capable(CAP_FSETID)) { mode &= ~02000u; }
   if (!vfs_chmod_node(&target.node, mode)) { return -EINVAL; }
   notify_attr(&target, FS_ATTRIB);

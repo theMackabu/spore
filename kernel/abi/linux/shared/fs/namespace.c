@@ -59,7 +59,7 @@ int64_t sys_mkdirat(uint64_t dirfd, uint64_t path_addr, uint64_t mode) {
     if (vfs_lstat(path, &existing)) { return -(int64_t)EEXIST; }
     return -(int64_t)EINVAL;
   }
-  (void)vfs_chown(path, cell_current_euid(), cell_current_egid());
+  (void)vfs_chown(path, cell_current_fsuid(), cell_current_fsgid());
   return 0;
 }
 
@@ -73,7 +73,7 @@ int64_t sys_mknodat(uint64_t dirfd, uint64_t path_addr, uint64_t mode) {
   if (path_rc) { return path_rc; }
   int rc = vfs_mkspecial(path, S_IFIFO | cell_creation_mode(mode), &node);
   if (rc) { return rc; }
-  (void)vfs_chown_node(&node, cell_current_euid(), cell_current_egid());
+  (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());
   return 0;
 }
 
@@ -198,7 +198,7 @@ int64_t sys_linkat(uint64_t old_dirfd, uint64_t old_path_addr, uint64_t new_dirf
   if (open_flags < 0 || !cell_fd_stat(fd, &src)) { return first == 0 ? -EBADF : -ENOENT; }
   if (src.is_dir) { return -EPERM; }
   if (!(open_flags & O_TMPFILE_BIT)) { return -ENOENT; }
-  if (!cell_capable(CAP_FOWNER) && cell_current_euid() != src.uid) { return -EPERM; }
+  if (!cell_capable(CAP_FOWNER) && cell_current_fsuid() != src.uid) { return -EPERM; }
   if (vfs_lstat(new_path, &parent)) { return -EEXIST; }
   size_t component = (size_t)(base_name(new_path) - new_path);
   size_t split = component > 1 ? component - 1 : 1;
@@ -223,7 +223,9 @@ int64_t sys_symlinkat(uint64_t target_addr, uint64_t new_dirfd, uint64_t link_pa
   if (path_rc) { return path_rc; }
   if (!vfs_symlink(target, link_path)) { return -EEXIST; }
   struct vfs_node node;
-  if (!vfs_lstat(link_path, &node) || !vfs_chown_node(&node, cell_current_euid(), cell_current_egid())) { return -EIO; }
+  if (!vfs_lstat(link_path, &node) || !vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid())) {
+    return -EIO;
+  }
   return 0;
 }
 

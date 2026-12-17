@@ -200,6 +200,7 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_u64(dst, cap, &len, domain->refcount);
   proc_append_str(dst, cap, &len, "\nPPid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->parent_id));
+  const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
   struct user_namespace *view = cell_current_domain_internal()->user_ns;
   proc_append_str(dst, cap, &len, "\nUid:\t");
   proc_append_u64(dst, cap, &len, userns_visible(view, false, domain->uid));
@@ -208,7 +209,7 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_char(dst, cap, &len, '\t');
   proc_append_u64(dst, cap, &len, userns_visible(view, false, domain->saved_uid));
   proc_append_char(dst, cap, &len, '\t');
-  proc_append_u64(dst, cap, &len, userns_visible(view, false, domain->euid));
+  proc_append_u64(dst, cap, &len, userns_visible(view, false, thread ? thread->fsuid : domain->euid));
   proc_append_str(dst, cap, &len, "\nGid:\t");
   proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->gid));
   proc_append_char(dst, cap, &len, '\t');
@@ -216,13 +217,12 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_char(dst, cap, &len, '\t');
   proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->saved_gid));
   proc_append_char(dst, cap, &len, '\t');
-  proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->egid));
+  proc_append_u64(dst, cap, &len, userns_visible(view, true, thread ? thread->fsgid : domain->egid));
   proc_append_str(dst, cap, &len, "\nGroups:\t");
   for (unsigned i = 0; i < domain->group_count; ++i) {
     if (i) { proc_append_char(dst, cap, &len, ' '); }
     proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->groups[i]));
   }
-  const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
   if (thread) {
     const struct linux_caps *caps = &thread->capabilities;
     proc_append_str(dst, cap, &len, "\nCapInh:\t");
