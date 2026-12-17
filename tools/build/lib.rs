@@ -74,6 +74,41 @@ pub fn rust_archive(src: &Path, dest: &Path, target: Option<&str>) {
     run(&mut cmd);
 }
 
+/// Keep kernel symbol names available to procfs without exposing load addresses.
+pub fn kernel_symbols(input: &Path, dir: &Path) -> PathBuf {
+    use std::io::Write;
+    let symbols = Command::new("llvm-nm")
+        .args(["--defined-only", "--numeric-sort"])
+        .arg(input)
+        .output()
+        .expect("llvm-nm");
+    assert!(
+        symbols.status.success(),
+        "{}",
+        String::from_utf8_lossy(&symbols.stderr)
+    );
+    let src = dir.join("kallsyms.c");
+    let mut output = std::io::BufWriter::new(std::fs::File::create(&src).unwrap());
+    writeln!(output, "const char spore_kallsyms[] =").unwrap();
+    for line in String::from_utf8(symbols.stdout).unwrap().lines() {
+        let mut fields = line.split_whitespace();
+        let (Some(_), Some(kind), Some(name)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if kind.len() == 1 && "TtDdBbRrWw".contains(kind) && !name.starts_with('$') {
+            writeln!(output, "{:?}", format!("0000000000000000 {kind} {name}\n")).unwrap();
+        }
+    }
+    writeln!(
+        output,
+        ";\nconst __SIZE_TYPE__ spore_kallsyms_size = sizeof(spore_kallsyms)-1;"
+    )
+    .unwrap();
+    output.flush().unwrap();
+    src
+}
+
 pub fn output_dir() -> PathBuf {
     PathBuf::from(env::var_os("OUT_DIR").unwrap())
 }

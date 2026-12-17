@@ -36,6 +36,25 @@ fn abi_sources(arch: &str) -> impl Iterator<Item = std::path::PathBuf> {
         .flat_map(move |os| files(&Path::new("abi").join(os).join(arch), &["c", "S"]))
 }
 
+fn link_kernel(link: &mut Command, elf: &Path, compiler: &cc::Build) {
+    // First link resolves archive members and section GC. The generated table
+    // contains no addresses, so its own size cannot invalidate the entries.
+    link.arg("-o").arg(elf);
+    run(link);
+    let dir = elf.parent().unwrap().join(elf.file_stem().unwrap());
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = spore_build::kernel_symbols(elf, &dir);
+    let object = dir.join("kallsyms.o");
+    run(compiler
+        .get_compiler()
+        .to_command()
+        .arg("-c")
+        .arg(source)
+        .arg("-o")
+        .arg(&object));
+    run(link.arg(object));
+}
+
 fn build_port(arch: &str, flags: &[&str], out: &Path, epoch: &str) {
     let target = format!("{arch}-unknown-none-elf");
     let mut compiler = cc::Build::new();
@@ -97,20 +116,22 @@ fn build_port(arch: &str, flags: &[&str], out: &Path, epoch: &str) {
         "x86_64-unknown-none"
     };
     rust_archive(Path::new("lib.rs"), &rust, Some(target));
-    run(Command::new("ld.lld")
-        .args([
-            "-static",
-            "-z",
-            "max-page-size=4096",
-            "-T",
-            "arch/bringup/linker.ld",
-        ])
-        .arg("--error-limit=0")
-        .arg("--gc-sections")
-        .args(objects)
-        .arg(rust)
-        .arg("-o")
-        .arg(out.join(format!("{arch}.elf"))));
+    link_kernel(
+        Command::new("ld.lld")
+            .args([
+                "-static",
+                "-z",
+                "max-page-size=4096",
+                "-T",
+                "arch/bringup/linker.ld",
+            ])
+            .arg("--error-limit=0")
+            .arg("--gc-sections")
+            .args(objects)
+            .arg(rust),
+        &out.join(format!("{arch}.elf")),
+        &compiler,
+    );
 }
 
 fn main() {
@@ -174,18 +195,20 @@ fn main() {
         Some("aarch64-unknown-none-softfloat"),
     );
     let elf = out.join("kernel.elf");
-    run(Command::new("ld.lld")
-        .args([
-            "-static",
-            "-z",
-            "max-page-size=0x1000",
-            "-T",
-            "arch/aarch64/linker.ld",
-        ])
-        .args(objects)
-        .arg(rust)
-        .arg("-o")
-        .arg(&elf));
+    link_kernel(
+        Command::new("ld.lld")
+            .args([
+                "-static",
+                "-z",
+                "max-page-size=0x1000",
+                "-T",
+                "arch/aarch64/linker.ld",
+            ])
+            .args(objects)
+            .arg(rust),
+        &elf,
+        &clang,
+    );
     for (flags, name) in [
         (&["--strip-debug"][..], "kernel-boot.elf"),
         (&["-O", "binary"][..], "spore.bin"),

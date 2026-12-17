@@ -143,6 +143,17 @@ static int files(void) {
       return 0;
     }
   }
+  FILE *symbols = fopen("/proc/kallsyms", "r");
+  if (!symbols) { return 0; }
+  int found = 0;
+  while (fgets(buf, sizeof(buf), symbols)) {
+    if (!strcmp(buf, "0000000000000000 T linux_dispatch\n")) {
+      found = 1;
+      break;
+    }
+  }
+  fclose(symbols);
+  if (!found) { return 0; }
   unsigned limit;
   if (contents("/proc/sys/fs/file-max", buf, sizeof(buf), 2) <= 0 || sscanf(buf, "%u", &limit) != 1 || !limit) {
     return 0;

@@ -48,6 +48,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", kernel.join(dir).display());
     }
     cc.compile("wasm_kernel");
+    let out = spore_build::output_dir();
+    let symbols = spore_build::kernel_symbols(&out.join("libwasm_kernel.a"), &out);
+    cc::Build::new()
+        .compiler("clang")
+        .archiver("llvm-ar")
+        .file(symbols)
+        .compile("wasm_symbols");
     println!("cargo:rustc-link-arg=--fatal-warnings");
     println!("cargo:rustc-link-arg=--export-table");
     println!("cargo:rustc-link-arg=--growable-table");

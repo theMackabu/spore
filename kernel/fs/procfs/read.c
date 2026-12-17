@@ -657,6 +657,17 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_loadavg_text);
   case RAMFS_DEV_MOUNTS:
     return read_mounts(&out, domain, false);
+  case RAMFS_DEV_KALLSYMS: {
+    // The preliminary ELF link precedes generation of the symbol table.
+#ifdef __wasm__
+    extern const char spore_kallsyms[];
+    extern const size_t spore_kallsyms_size;
+#else
+    extern const char spore_kallsyms[] __attribute__((weak));
+    extern const size_t spore_kallsyms_size __attribute__((weak));
+#endif
+    return read_text_device(&out, spore_kallsyms, spore_kallsyms_size);
+  }
   case RAMFS_DEV_VERSION: {
     static const char version[] =
       "Linux version " SPORE_VERSION " (Spore) (clang " __clang_version__ ") " __DATE__ " " __TIME__ " UTC\n";

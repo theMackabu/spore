@@ -192,6 +192,7 @@ static bool populate_proc(struct ramfs *fs, int proc) {
     {"loadavg", RAMFS_DEV_LOADAVG, READ_ONLY_FILE},
     {"mounts", RAMFS_DEV_MOUNTS, READ_ONLY_FILE},
     {"stat", RAMFS_DEV_STAT, READ_ONLY_FILE},
+    {"kallsyms", RAMFS_DEV_KALLSYMS, READ_ONLY_FILE},
     {"version", RAMFS_DEV_VERSION, READ_ONLY_FILE},
     {"cmdline", RAMFS_DEV_CMDLINE, READ_ONLY_FILE},
     {"interrupts", RAMFS_DEV_INTERRUPTS, READ_ONLY_FILE},
