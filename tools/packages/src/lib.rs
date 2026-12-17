@@ -20,7 +20,7 @@ pub struct Package {
     #[serde(flatten)]
     pub archive: Archive,
     pub files: Vec<PathBuf>,
-    pub manpages: Option<PathBuf>,
+    pub share_tree: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -105,18 +105,18 @@ pub fn prepare_userland(cache: &Path, dest: &Path) -> io::Result<()> {
             package.archive.extract(cache, dest, &package.files)?;
         }
     }
-    let manuals = dest.join("manuals");
-    let stamp = dest.join("manuals.stamp");
+    let share = dest.join("share");
+    let stamp = dest.join("share.stamp");
     let sources: Vec<_> = catalog
         .packages
         .iter()
-        .filter_map(|p| p.manpages.as_ref().map(|dir| (&p.archive, dir)))
+        .filter_map(|p| p.share_tree.as_ref().map(|dir| (&p.archive, dir)))
         .collect();
     let pins: String = sources
         .iter()
         .map(|(a, dir)| format!("{} {}\n", a.sha256, dir.display()))
         .collect();
-    if !manuals.is_dir() || fs::read_to_string(&stamp).ok().as_ref() != Some(&pins) {
+    if !share.is_dir() || fs::read_to_string(&stamp).ok().as_ref() != Some(&pins) {
         let tmp = tempdir_in(dest)?;
         for (archive, dir) in sources {
             run(Command::new("bsdtar")
@@ -127,10 +127,10 @@ pub fn prepare_userland(cache: &Path, dest: &Path) -> io::Result<()> {
                 .arg("--")
                 .arg(dir))?;
         }
-        if manuals.exists() {
-            fs::remove_dir_all(&manuals)?;
+        if share.exists() {
+            fs::remove_dir_all(&share)?;
         }
-        fs::rename(tmp.path().join("usr/share/man"), &manuals)?;
+        fs::rename(tmp.path().join("usr/share"), &share)?;
         fs::write(stamp, pins)?;
     }
     for (name, archives) in catalog.sdks {

@@ -57,7 +57,7 @@
         "./usr/bin/whoami",
         "./usr/bin/yes"
       ],
-      "manpages": "./usr/share/man"
+      "share_tree": "./usr/share/man"
     },
     {
       "url": "https://repo-default.voidlinux.org/current/aarch64/acl-2.4.0_1.aarch64-musl.xbps",
@@ -609,6 +609,35 @@
       ]
     },
     {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-utils-1.2.5-r24.apk",
+      "sha256": "df4a9a4bb81a76af36779d2c5ef28ac5a1778670788bb4cd152def522904df8f",
+      "files": [
+        "usr/bin/getconf",
+        "usr/bin/ldd"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-locales-0.1.0-r1.apk",
+      "sha256": "dffda0dc684133e3ca2802507d3d2758d7fb8625d8749c30b94e5b928c4a6b31",
+      "files": [
+        "usr/bin/locale"
+      ],
+      "share_tree": "usr/share/i18n"
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libintl-0.24.1-r1.apk",
+      "sha256": "291a89bbb0e511e9875ff7aa9d6d07dc9a2fec8bf94c2a686d1a9153b8c58903",
+      "files": [
+        "usr/lib/libintl.so.8.4.3"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/tzdata-2026f-r0.apk",
+      "sha256": "84cd4b6c03ba2d8a06570f0c14188022cb8ebc3274b8ed1cf02ce8881ee8bfdd",
+      "files": [],
+      "share_tree": "usr/share/zoneinfo"
+    },
+    {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mandoc-1.14.6-r14.apk",
       "sha256": "a1c25092a1603f5c0694fbec757aff5afac26ffae0d45597c49731ef9b8bcb86",
       "files": [
@@ -620,19 +649,19 @@
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mandoc-doc-1.14.6-r14.apk",
       "sha256": "9db885a1c52884634a7d04be5d164275858359c4509c72e1e0c3b61f746b3a9b",
       "files": [],
-      "manpages": "usr/share/man"
+      "share_tree": "usr/share/man"
     },
     {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/man-pages-6.16-r1.apk",
       "sha256": "7e69733605f5570febc1559b3cf69e045fd921f36afdcc1d32e09ff7ae5cc01d",
       "files": [],
-      "manpages": "usr/share/man"
+      "share_tree": "usr/share/man"
     },
     {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/liburing-doc-2.12-r0.apk",
       "sha256": "95ea308c83edcf8949647596474241cb0f3845d877f68eb8291277011467c853",
       "files": [],
-      "manpages": "usr/share/man"
+      "share_tree": "usr/share/man"
     }
   ],
   "sdks": {

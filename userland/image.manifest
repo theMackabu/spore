@@ -113,6 +113,11 @@ userland/prebuilt/id /bin/id
 userland/prebuilt/who /bin/who
 userland/prebuilt/tee /bin/tee
 userland/programs/logger /bin/logger
+userland/prebuilt/ldd /usr/bin/ldd
+userland/prebuilt/getconf /usr/bin/getconf
+userland/prebuilt/locale /usr/bin/locale
+userland/prebuilt/libintl.so.8.4.3 /usr/lib/libintl.so.8.4.3
+symlink libintl.so.8.4.3 /usr/lib/libintl.so.8
 userland/prebuilt/env /usr/bin/env
 userland/prebuilt/printenv /bin/printenv
 userland/prebuilt/printf /bin/printf
@@ -369,5 +374,6 @@ userland/etc/fastfetch/spore.logo /etc/fastfetch/spore.logo
 userland/prebuilt/mandoc /usr/bin/mandoc
 userland/prebuilt/libmandoc.so /usr/lib/libmandoc.so
 symlink mandoc /usr/bin/man
-userland/prebuilt/manuals /usr/share/man
+userland/prebuilt/share /usr/share
+symlink /usr/share/zoneinfo/America/Los_Angeles /etc/localtime
 userland/usr/share/man /usr/share/man

@@ -1,5 +1,6 @@
 export PATH="$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 export TERM='xterm-256color'
+export MUSL_LOCPATH='/usr/share/i18n/locales/musl'
 export LANG='C.UTF-8'
 export LC_CTYPE='C.UTF-8'
 export ENV='/etc/shrc'
