@@ -285,7 +285,11 @@ int integration_proc_self_links(void) {
   ssize_t cwd_len = readlink("/proc/self/cwd", cwd, sizeof(cwd) - 1);
   if (exe_len >= 0) { exe[exe_len] = '\0'; }
   if (cwd_len >= 0) { cwd[cwd_len] = '\0'; }
-  int ok = exe_len > 0 && cwd_len > 0 && strcmp(exe, "/sbin/init") == 0 && cwd[0] == '/';
+  int fd = open("/proc/self/exe", O_RDONLY);
+  char magic[4];
+  int elf = fd >= 0 && read(fd, magic, sizeof(magic)) == sizeof(magic) && !memcmp(magic, "\177ELF", 4);
+  if (fd >= 0) { close(fd); }
+  int ok = elf && exe_len > 0 && cwd_len > 0 && strcmp(exe, "/sbin/init") == 0 && cwd[0] == '/';
   printf("[spore] proc self links: %s exe=%s cwd=%s errno=%d\n", ok ? "PASS" : "FAIL", exe_len >= 0 ? exe : "-",
          cwd_len >= 0 ? cwd : "-", errno);
   return ok;

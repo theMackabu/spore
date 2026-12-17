@@ -2,12 +2,14 @@
 #include "abi/linux/shared/fs/file_abi.h"
 #include "abi/linux/shared/usercopy.h"
 #include "fs/notify.h"
+#include "fs/procfs.h"
 #include "fs/vfs.h"
 #include "handlers.h"
 #include "lib/kstr.h"
 #include "lib/mem.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
+#include "proc/memory.h"
 #include "proc/policy.h"
 
 enum {
@@ -86,6 +88,26 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
   struct vfs_node node;
   bool exists;
   exists = (nofollow || exclusive) ? vfs_lstat(path, &node) : vfs_lookup(path, &node);
+  if (!nofollow && !exclusive && exists && node.backend == VFS_PROC && node.device == RAMFS_DEV_PROC_PID_EXE) {
+    const struct domain *d = cell_find_domain(node.proc.pid);
+    const struct domain *caller = cell_current_domain_internal();
+    if (!vfs_proc_may_inspect(d) || caller->mount_ns != d->mount_ns || !str_eq(caller->chroot, d->chroot) ||
+        (access & W_OK) || (flags & O_TRUNC) || !cell_fs_path_allowed(d->exec_path, rights)) {
+      return -EACCES;
+    }
+    // Main ELF VMAs retain their file after the executable is unlinked.
+    const struct vma_list *list = cell_domain_vmas_const(d);
+    const struct vma *image = NULL;
+    for (size_t i = 0; list && i < list->count; ++i) {
+      const struct vma *v = vma_at(list, i);
+      if (v->type == VMA_FILE && !v->path[0] && (v->prot & VMM_USER_EXEC)) {
+        image = v;
+        break;
+      }
+    }
+    if (!image || !vfs_refresh(&image->file_node, &node)) { return -ENOENT; }
+    display = d->exec_path;
+  }
   if (!nofollow && exists && node.backend == VFS_PROC && node.device == RAMFS_DEV_PROC_PID_FD && node.proc.fd >= 0) {
     if (node.proc.pid != cell_current_pid()) { return -EACCES; }
     proc_fd = node.proc.fd;
