@@ -295,7 +295,7 @@ void cell_wake_epoll_waiters(void) {
   }
 }
 
-int cell_epoll_wait_current(int epfd, uint64_t addr, int maxevents, int timeout, const uint64_t *mask,
+int cell_epoll_wait_current(int epfd, uint64_t addr, int maxevents, bool timed, uint64_t ticks, const uint64_t *mask,
                             struct trap_frame *frame) {
   struct open_file *ep = cell_fd_file(epfd);
   if (!ep) { return -9; }
@@ -310,10 +310,10 @@ int cell_epoll_wait_current(int epfd, uint64_t addr, int maxevents, int timeout,
   if (network_watches) { net_poll(); }
   cell_epoll_sample_terminals();
   int n = take_ready(domain, ep, addr, (unsigned)maxevents);
-  if (n || !timeout || !frame) { return n; }
+  if (n || (timed && !ticks) || !frame) { return n; }
   struct thread *thread = cell_current_thread_internal();
   cell_retain_open_file(ep);
   thread->wait = (struct thread_wait){
     .reason = WAIT_EPOLL, .target = epfd, .epoll_events = addr, .epoll_maxevents = maxevents, .held_file = ep};
-  return cell_sleep_poll(thread, frame, mask, timeout > 0, timeout > 0 ? ((uint64_t)timeout + 9) / 10 : 0);
+  return cell_sleep_poll(thread, frame, mask, timed, ticks);
 }

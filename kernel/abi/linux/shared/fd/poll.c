@@ -90,10 +90,17 @@ int64_t sys_pselect6(struct trap_frame *frame, uint64_t nfds, uint64_t readfds, 
 }
 
 int64_t sys_epoll_pwait(struct trap_frame *frame, uint64_t epfd, uint64_t events_addr, uint64_t maxevents,
-                        uint64_t timeout_ms, uint64_t sigmask, uint64_t sigsetsize) {
+                        uint64_t timeout, uint64_t sigmask, uint64_t sigsetsize, bool timespec) {
   uint64_t mask;
   int rc = read_wait_mask(sigmask, sigsetsize, &mask);
   if (rc < 0) { return rc; }
-  return cell_epoll_wait_current((int)epfd, events_addr, (int)maxevents, (int)timeout_ms, sigmask ? &mask : NULL,
-                                 frame);
+  bool timed = timespec ? timeout != 0 : (int)timeout >= 0;
+  uint64_t ticks = 0;
+  if (timespec) {
+    rc = read_timeout(timeout, &ticks);
+    if (rc < 0) { return rc; }
+  } else if (timed) {
+    ticks = ((uint64_t)(int)timeout + 9) / 10;
+  }
+  return cell_epoll_wait_current((int)epfd, events_addr, (int)maxevents, timed, ticks, sigmask ? &mask : NULL, frame);
 }

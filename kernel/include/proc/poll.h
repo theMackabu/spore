@@ -20,6 +20,6 @@ int cell_pselect6_current(uint64_t nfds, uint64_t readfds, uint64_t writefds, ui
                           uint64_t timeout_ticks, const uint64_t *mask, struct trap_frame *frame);
 int cell_fd_epoll_create(int flags);
 int cell_fd_epoll_ctl(int epfd, int op, int fd, uint32_t events, uint64_t data);
-int cell_epoll_wait_current(int epfd, uint64_t events_addr, int maxevents, int timeout_ms, const uint64_t *mask,
-                            struct trap_frame *frame);
+int cell_epoll_wait_current(int epfd, uint64_t events_addr, int maxevents, bool timed, uint64_t ticks,
+                            const uint64_t *mask, struct trap_frame *frame);
 void cell_wake_poll_waiters_internal(void);

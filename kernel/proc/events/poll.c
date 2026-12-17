@@ -187,7 +187,10 @@ int cell_sleep_poll(struct thread *thread, struct trap_frame *frame, const uint6
     return ready;
   }
   thread->wait.has_deadline = has_timeout;
-  if (has_timeout) { thread->wait.deadline_tick = cell_uptime_ticks() + timeout_ticks; }
+  if (has_timeout) {
+    uint64_t now = cell_uptime_ticks();
+    thread->wait.deadline_tick = timeout_ticks > UINT64_MAX - now ? UINT64_MAX : now + timeout_ticks;
+  }
   thread->running_cpu = -1;
   cell_schedule(frame);
   return CELL_SWITCHED;

@@ -300,11 +300,16 @@ static int pidfd_lifetime(int by_signal) {
            (fcntl(fd, F_GETFL) & O_NONBLOCK) && read(fd, buf, 1) == -1 && errno == EINVAL && !poll(&watch, 1, 0) &&
            !epoll_ctl(ep, EPOLL_CTL_ADD, watch.fd, &ev) && contents(path, buf, sizeof(buf), 32) > 0 &&
            strstr(buf, expected);
+  struct timespec timeout = {.tv_nsec = 1000000000};
+  ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == -1 && errno == EINVAL;
+  timeout.tv_nsec = 0;
+  ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 0;
   close(fd);
   if (by_signal) { ok &= kill(child, SIGKILL) == 0; }
   close(gate[1]);
-  ok = ok && epoll_wait(ep, &ev, 1, 2000) == 1 && ev.data.u64 == 77 && ev.events == EPOLLIN &&
-       poll(&watch, 1, 0) == 1 && watch.revents == POLLIN;
+  timeout.tv_sec = 2;
+  ok = ok && syscall(SYS_epoll_pwait2, ep, &ev, 1, &timeout, NULL, 8) == 1 && ev.data.u64 == 77 &&
+       ev.events == EPOLLIN && poll(&watch, 1, 0) == 1 && watch.revents == POLLIN;
   int zombie = syscall(SYS_pidfd_open, child, 0);
   int status;
   int waited = waitpid(child, &status, 0);
