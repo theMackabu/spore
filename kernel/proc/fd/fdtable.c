@@ -89,6 +89,7 @@ void cell_assign_fd(struct domain *domain, int fd, struct open_file *file, bool 
     chunk->cloexec &= ~bit;
   }
   if (!file) { trim(table, index); }
+  if (old && old->type == OPEN_ANON && old->anon.ops->detach) old->anon.ops->detach(old->anon.state, domain);
   if (old) { cell_record_unlock_file(domain->id, old); }
   cell_release_open_file(old);
 }

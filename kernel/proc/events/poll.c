@@ -192,7 +192,9 @@ static void wake_poll_waiters(void) {
         thread->trace.replay = thread->trace.syscalls;
         cell_resume_wait(thread);
       } else if (w->has_deadline && cell_uptime_ticks() >= w->deadline_tick) {
-        cell_finish_wait(thread, -11);
+        struct open_file *file = w->held_file;
+        int err = file->type == OPEN_ANON ? file->anon.ops->timeout_error : 0;
+        cell_finish_wait(thread, err ? err : -11);
       }
       continue;
     }

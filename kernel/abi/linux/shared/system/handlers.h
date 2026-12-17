@@ -24,3 +24,10 @@ int sys_msgget(int key, unsigned flags);
 int sys_msgctl(int id, int cmd, uint64_t addr);
 int sys_msgrcv(struct trap_frame *f, int id, uint64_t addr, uint64_t size, int64_t type, unsigned flags);
 int sys_msgsnd(struct trap_frame *f, int id, uint64_t addr, uint64_t size, unsigned flags);
+
+int sys_mq_open(uint64_t name, unsigned flags, unsigned mode, uint64_t attr);
+int sys_mq_unlink(uint64_t name);
+int sys_mq_io(struct trap_frame *f, int fd, uint64_t data, uint64_t size, uint64_t priority, uint64_t timeout,
+              bool send);
+int sys_mq_notify(int fd, uint64_t addr);
+int sys_mq_attr(int fd, uint64_t set, uint64_t get);

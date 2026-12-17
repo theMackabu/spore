@@ -291,6 +291,12 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_MSGCTL] = &&l_msgctl,
     [SYS_MSGRCV] = &&l_msgrcv,
     [SYS_MSGSND] = &&l_msgsnd,
+    [SYS_MQ_OPEN] = &&l_mq_open,
+    [SYS_MQ_UNLINK] = &&l_mq_unlink,
+    [SYS_MQ_TIMEDSEND] = &&l_mq_timedsend,
+    [SYS_MQ_TIMEDRECEIVE] = &&l_mq_timedreceive,
+    [SYS_MQ_NOTIFY] = &&l_mq_notify,
+    [SYS_MQ_GETSETATTR] = &&l_mq_getsetattr,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -838,6 +844,18 @@ l_msgrcv:
   return sys_msgrcv(f, a0, a1, a2, a3, a4);
 l_msgsnd:
   return sys_msgsnd(f, a0, a1, a2, a3);
+l_mq_open:
+  return sys_mq_open(a0, a1, a2, a3);
+l_mq_unlink:
+  return sys_mq_unlink(a0);
+l_mq_timedsend:
+  return sys_mq_io(f, a0, a1, a2, a3, a4, true);
+l_mq_timedreceive:
+  return sys_mq_io(f, a0, a1, a2, a3, a4, false);
+l_mq_notify:
+  return sys_mq_notify(a0, a1);
+l_mq_getsetattr:
+  return sys_mq_attr(a0, a1, a2);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

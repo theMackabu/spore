@@ -49,6 +49,8 @@ struct anon_ops {
   int64_t (*read)(struct open_file *file, uint64_t buf, uint64_t len, struct trap_frame *frame);
   int64_t (*ioctl)(struct open_file *file, uint32_t request, uint64_t arg);
   int (*poll)(struct open_file *file, int events);
+  void (*detach)(void *state, struct domain *domain);
+  int timeout_error;
 };
 
 constexpr size_t FD_PATH_MAX = CELL_PATH_MAX + 16;

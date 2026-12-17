@@ -1,5 +1,9 @@
 #include "integration.h"
 #include <errno.h>
+#include <fcntl.h>
+#include <mqueue.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/msg.h>
@@ -87,6 +91,32 @@ static int messages(void) {
   return ok && !rc;
 }
 
+static int named_queues(void) {
+  struct mq_attr a = {.mq_maxmsg = 2, .mq_msgsize = 16};
+  mqd_t q = mq_open("/events", O_RDWR | O_CREAT | O_EXCL, 0600, &a), other = mq_open("/events", O_RDONLY | O_NONBLOCK);
+  struct pollfd p = {.fd = other, .events = POLLIN};
+  char buf[16];
+  unsigned prio;
+  int ok = q >= 0 && other >= 0 && !mq_unlink("/events") && mq_open("/events", O_RDONLY) < 0 && errno == ENOENT &&
+           !poll(&p, 1, 0) && mq_receive(other, buf, sizeof(buf), NULL) < 0 && errno == EAGAIN;
+  struct sigevent ev = {.sigev_notify = SIGEV_SIGNAL, .sigev_signo = SIGUSR1, .sigev_value.sival_int = 67};
+  sigset_t mask, old;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGUSR1);
+  sigprocmask(SIG_BLOCK, &mask, &old);
+  siginfo_t si;
+  struct timespec ts = {0, 50000000};
+  ok = ok && !mq_notify(q, &ev) && !mq_send(q, "low", 4, 1) && sigtimedwait(&mask, &si, &ts) == SIGUSR1 &&
+       si.si_value.sival_int == 67 && !mq_send(q, "high", 5, 4) && poll(&p, 1, 0) == 1 && !mq_getattr(q, &a) &&
+       a.mq_curmsgs == 2 && mq_receive(other, buf, sizeof(buf), &prio) == 5 && prio == 4 && !strcmp(buf, "high") &&
+       mq_receive(q, buf, sizeof(buf), &prio) == 4 && prio == 1 && !strcmp(buf, "low") &&
+       mq_timedreceive(q, buf, sizeof(buf), NULL, &ts) < 0 && errno == ETIMEDOUT;
+  sigprocmask(SIG_SETMASK, &old, NULL);
+  printf("[spore] POSIX message priorities, notification and lifetime: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  if (q >= 0) mq_close(q);
+  if (other >= 0) mq_close(other);
+  return ok;
+}
 int integration_ipc(void) {
-  return shared_memory() && semaphores() && messages();
+  return shared_memory() && semaphores() && messages() && named_queues();
 }
