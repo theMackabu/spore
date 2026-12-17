@@ -410,6 +410,10 @@ static bool mount_stats(const struct vfs_mount *mount, struct vfs_fs_info *out) 
 }
 
 bool vfs_device_fs_info(uint64_t dev_id, struct vfs_fs_info *out) {
+  if (dev_id == VFS_DEV_SOCKFS) {
+    *out = (struct vfs_fs_info){.magic = 0x534f434b, .block_size = PAGE_SIZE};
+    return true;
+  }
   if (dev_id == VFS_DEV_NSFS) {
     *out = (struct vfs_fs_info){.magic = 0x6e736673, .block_size = PAGE_SIZE};
     return true;

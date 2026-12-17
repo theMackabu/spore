@@ -66,7 +66,8 @@ static int files(void) {
   char path[80];
   snprintf(path, sizeof(path), "/dev/fd/%d", p[0]);
   int alias = open(path, O_RDONLY);
-  int ok = alias >= 0 && write(p[1], "q", 1) == 1 && read(alias, buf, 1) == 1 && buf[0] == 'q';
+  int ok = alias >= 0 && !stat(path, &st) && S_ISFIFO(st.st_mode) && !lstat(path, &st) && S_ISLNK(st.st_mode) &&
+           write(p[1], "q", 1) == 1 && read(alias, buf, 1) == 1 && buf[0] == 'q';
   if (alias >= 0) { close(alias); }
   close(p[0]);
   close(p[1]);
@@ -165,12 +166,16 @@ static int sockets(void) {
   int route = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
   int tcp = socket(AF_INET, SOCK_STREAM, 0);
   int alias = dup(tcp);
-  struct stat a, b, c;
+  struct stat a = {0}, b = {0}, c = {0};
   int queued = -1;
   int ok = route >= 0 && tcp >= 0 && alias >= 0 && !fstat(route, &a) && !fstat(tcp, &b) && !fstat(alias, &c) &&
            a.st_ino && b.st_ino && a.st_ino != b.st_ino && b.st_ino == c.st_ino && !ioctl(tcp, SIOCOUTQNSD, &queued) &&
            !queued && dump(route, RTM_GETLINK) && dump(route, RTM_GETADDR) && dump(route, RTM_GETROUTE);
   char buf[2048], expected[64];
+  char path[64];
+  snprintf(path, sizeof(path), "/proc/self/fd/%d", tcp);
+  int length = snprintf(expected, sizeof(expected), "socket:[%lu]", (unsigned long)b.st_ino);
+  ok = ok && readlink(path, buf, sizeof(buf)) == length && !memcmp(buf, expected, length);
   snprintf(expected, sizeof(expected), " %lu\n", (unsigned long)b.st_ino);
   ok = ok && !listen(tcp, 2) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 && strstr(buf, expected);
   close(alias);

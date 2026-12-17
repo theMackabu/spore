@@ -335,8 +335,12 @@ bool cell_file_stat(struct open_file *file, struct vfs_node *out) {
     return true;
   }
   if (file->type == OPEN_SOCKET || file->type == OPEN_UNIX_STREAM || file->type == OPEN_UNIX_LISTENER) {
-    *out = (struct vfs_node){
-      .backend = VFS_RAMFS, .ino = file->file_id, .mode = 0140777u, .links_count = 1, .dev_id = 0x0012};
+    *out = (struct vfs_node){.backend = VFS_RAMFS,
+                             .ino = file->file_id,
+                             .mode = 0140777u,
+                             .uid = file->socket_uid,
+                             .links_count = 1,
+                             .dev_id = VFS_DEV_SOCKFS};
     return true;
   }
   if (file->type == OPEN_INOTIFY) {

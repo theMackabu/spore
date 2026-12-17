@@ -2,6 +2,7 @@
 #include "abi/linux/shared/fs/file_abi.h"
 #include "abi/linux/shared/open.h"
 #include "abi/linux/shared/usercopy.h"
+#include "fs/procfs.h"
 #include "fs/vfs.h"
 #include "handlers.h"
 #include "lib/mem.h"
@@ -169,10 +170,21 @@ int64_t sys_fstatfs(uint64_t fd, uint64_t statfs_addr) {
   return cell_fd_stat((int)fd, &node) ? copy_statfs(statfs_addr, &node) : -EBADF;
 }
 
+static int lookup_stat(uint64_t dirfd, uint64_t path, uint64_t flags, struct vfs_node *node) {
+  int rc = syscall_lookup_at(dirfd, path, flags, 0, node, NULL);
+  if (rc || (flags & AT_SYMLINK_NOFOLLOW) || node->backend != VFS_PROC || node->device != RAMFS_DEV_PROC_PID_FD ||
+      node->proc.fd < 0) {
+    return rc;
+  }
+  struct domain *target = cell_find_domain(node->proc.pid);
+  if (!vfs_proc_node_live(node)) { return -ENOENT; }
+  return cell_file_stat(cell_file_at(target, node->proc.fd), node) ? 0 : -ENOENT;
+}
+
 int64_t sys_statx(uint64_t dirfd, uint64_t path_addr, uint64_t flags, uint64_t mask, uint64_t statx_addr) {
   (void)mask;
   struct vfs_node node;
-  int rc = syscall_lookup_at(dirfd, path_addr, flags, 0, &node, NULL);
+  int rc = lookup_stat(dirfd, path_addr, flags, &node);
   if (rc) { return rc; }
   struct statx64 st;
   fill_statx(&st, &node);
@@ -192,6 +204,6 @@ int64_t sys_flistxattr(uint64_t fd) {
 
 int64_t sys_newfstatat(uint64_t dirfd, uint64_t path_addr, uint64_t stat_addr, uint64_t flags) {
   struct vfs_node node;
-  int rc = syscall_lookup_at(dirfd, path_addr, flags, 0, &node, NULL);
+  int rc = lookup_stat(dirfd, path_addr, flags, &node);
   return rc ? rc : copy_stat(stat_addr, &node);
 }
