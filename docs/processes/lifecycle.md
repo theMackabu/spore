@@ -16,4 +16,18 @@ from the PID, so a reused number cannot redirect the watch. Use `poll` or
 `epoll` for readiness and `wait4` to collect a child's status. `PIDFD_THREAD`
 tracks an individual thread. [PID descriptors](../../kernel/proc/fd/pidfd.c)
 
+A `clone3` request supplies a versioned argument structure. Supported fork,
+vfork and thread requests can return a pidfd before the new task runs.
+Explicit PID assignment and cgroup placement are unsupported.
+`pidfd_send_signal` uses the target attached to the descriptor and applies
+signal permissions. A `waitid` caller can select a PID, process group, pidfd or
+any child. Use `WNOWAIT` to inspect the status before reaping. An orphan goes
+to the nearest live ancestor registered as a child subreaper in its PID
+namespace, then to the namespace reaper if no such ancestor exists.
+
+`kcmp` compares descriptors, epoll targets, address spaces, descriptor tables,
+filesystem contexts and signal handlers for inspectable tasks. IO and SysV
+semaphore context comparisons are unsupported. The Linux personality accepts
+the fixed address layout flags and the all-ones query.
+
 [Signals](signals.md) · [Snapshots](snapshots.md) · [Credentials and confinement](confinement.md) · [File descriptors](descriptors.md)

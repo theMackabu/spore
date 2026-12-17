@@ -15,6 +15,23 @@ Spore-specific calls cover snapshots, policy, CPU budgets, shutdown and network 
 
 Linux applications can also submit batches through io_uring. [Ring operations and limits](io-uring.md)
 
+## Files and memory
+
+`openat2` and the matching io_uring operation use the same argument validation.
+The [path walker](../../kernel/fs/vfs/walk.c) checks scoped roots, directory
+boundaries, symlinks, proc links and mount crossings. A cache-only lookup
+can return `EAGAIN` when a component is unavailable.
+
+`sendfile`, `copy_file_range`, `splice` and `tee` use a bounded staging page.
+Callers should loop on short transfers. `tee` leaves the source pipe intact.
+Open-file-description locks survive descriptor duplication and release on
+the final close. [Transfers](../../kernel/abi/linux/shared/fd/transfer.c) ·
+[Record locks](../../kernel/proc/fd/record_lock.c)
+
+`mincore` reports presence without faulting the queried pages in. For files
+owned by another user, the result masks cache residency. `fadvise64` can
+prefetch pages or discard clean, unreferenced pages.
+
 ## Tracing a command
 
 On AArch64, a single-threaded child can use `PTRACE_TRACEME` to opt in to tracing

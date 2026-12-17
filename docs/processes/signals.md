@@ -6,6 +6,13 @@ For a user handler it builds an AArch64 signal frame containing the saved contex
 resumes the thread at the handler. Signal return restores the interrupted context.
 [Signal handling](../../kernel/proc/lifecycle/signal.c) · [Signal frame](../../kernel/arch/aarch64/signal_frame.c)
 
+`sigqueue` and thread-directed queued signals carry values through signal
+handlers, `sigtimedwait` and `signalfd`. Pending instances of an ordinary
+signal coalesce. Queued real-time signals retain their values in FIFO order
+within a signal number. POSIX timers can target a process or a thread and
+record overruns when the previous notification is still pending. Exec
+discards the process's POSIX timers. [Timers](../../kernel/abi/linux/shared/time/timer.c)
+
 A foreground terminal interrupt and an unresolvable memory fault both reach this path.
 A fatal signal in the single-app profile goes back to the host as an [app result](../host/results.md).
 [Terminal input](../kernel/terminal.md) · [Page faults](../memory/faults.md)
