@@ -287,7 +287,8 @@ struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args
   const uint64_t hhdm = (uintptr_t)ram;
   struct spore_boot_module payload = {
     .phys_addr = (uint64_t)(uintptr_t)image - hhdm, .size = size, .path = "/spore.app"};
-  struct spore_boot_info boot = {.hhdm_offset = hhdm, .modules = size ? &payload : NULL, .module_count = size ? 1 : 0};
+  struct spore_boot_info boot = {
+    .hhdm_offset = hhdm, .realtime_epoch_sec = epoch, .modules = size ? &payload : NULL, .module_count = size ? 1 : 0};
   if (!size && bytes) {
     payload =
       (struct spore_boot_module){.phys_addr = (uintptr_t)args - hhdm, .size = bytes, .path = "/run/console-user"};
