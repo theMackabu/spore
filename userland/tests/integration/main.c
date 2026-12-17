@@ -73,7 +73,8 @@ int main(void) {
   printf("\n");
   close(dfd);
 
-  int ok_all = integration_tmpfile("/tmp");
+  int ok_all = integration_linux_interfaces();
+  ok_all &= integration_tmpfile("/tmp");
   ok_all &= integration_tmpfile("/");
   ok_all &= integration_tmpfile("/dev/shm");
   int ok_v3a = integration_thread_demo();

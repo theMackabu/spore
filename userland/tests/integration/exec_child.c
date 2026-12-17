@@ -14,9 +14,9 @@ static int exec_private_data = 0x12345678;
 
 int main(int argc, char **argv) {
   if (syscall(SYS_gettid) != getpid()) { return 43; }
-  if (argc == 4 && strcmp(argv[1], "check-cmdline") == 0) {
+  if (argc == 5 && strcmp(argv[1], "check-cmdline") == 0) {
     argv[0][0] = 'C';
-    const char expected[] = "Child\0check-cmdline\0two words\0";
+    const char expected[] = "Child\0check-cmdline\0two words\0\0-c1-160";
     int fd = open("/proc/self/cmdline", O_RDONLY);
     char bytes[sizeof(expected) + 1];
     size_t got = 0;

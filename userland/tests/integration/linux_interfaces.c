@@ -1,0 +1,186 @@
+#include "integration.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/rtnetlink.h>
+#include <linux/sockios.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/statfs.h>
+#include <sys/syscall.h>
+#include <sys/sysinfo.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static int contents(const char *path, char *buf, size_t cap, size_t chunk) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) { return -1; }
+  size_t used = 0;
+  while (used + 1 < cap) {
+    size_t left = cap - used - 1;
+    ssize_t n = read(fd, buf + used, left < chunk ? left : chunk);
+    if (n < 0) {
+      close(fd);
+      return -1;
+    }
+    if (!n) { break; }
+    used += n;
+  }
+  close(fd);
+  buf[used] = 0;
+  return used;
+}
+
+static int clocks(void) {
+  struct timespec t, resolution;
+  struct sysinfo info;
+  for (int i = 0; i <= CLOCK_BOOTTIME; ++i) {
+    if (clock_gettime(i, &t) || clock_getres(i, &resolution) || resolution.tv_nsec <= 0 || t.tv_nsec < 0 ||
+        t.tv_nsec >= 1000000000 || ((i == 2 || i == 3) && !t.tv_sec && !t.tv_nsec)) {
+      return 0;
+    }
+  }
+  char buf[128];
+  long seconds;
+  if (sysinfo(&info) || contents("/proc/uptime", buf, sizeof(buf), 32) <= 0 || sscanf(buf, "%ld.", &seconds) != 1) {
+    return 0;
+  }
+  return info.uptime >= t.tv_sec && info.uptime <= t.tv_sec + 1 && seconds >= info.uptime && seconds <= info.uptime + 1;
+}
+
+static int files(void) {
+  static char buf[32768];
+  struct stat st;
+  if (stat("/dev", &st) || (st.st_mode & 0022) || !st.st_mtime || stat("/dev/ttyS0", &st) || !S_ISCHR(st.st_mode)) {
+    return 0;
+  }
+  int p[2];
+  if (pipe(p)) { return 0; }
+  char path[80];
+  snprintf(path, sizeof(path), "/dev/fd/%d", p[0]);
+  int alias = open(path, O_RDONLY);
+  int ok = alias >= 0 && write(p[1], "q", 1) == 1 && read(alias, buf, 1) == 1 && buf[0] == 'q';
+  if (alias >= 0) { close(alias); }
+  close(p[0]);
+  close(p[1]);
+  if (!ok) { return 0; }
+  struct statfs before, after, other, other_after;
+  int fd = open("/tmp/positioned", O_CREAT | O_RDWR | O_TRUNC, 0600);
+  if (fd < 0 || fstatfs(fd, &before) || statfs("/run", &other)) { return 0; }
+  struct iovec vec[] = {{buf, 2}, {buf + 2, 2}};
+  ok = write(fd, "abcdef", 6) == 6 && syscall(SYS_preadv2, fd, vec, 2, 1L, 0L, 0L) == 4 && !memcmp(buf, "bcde", 4) &&
+       lseek(fd, 0, SEEK_CUR) == 6 && !fstatfs(fd, &after) && !statfs("/run", &other_after) &&
+       before.f_bfree == after.f_bfree + 1 && other.f_bfree == other_after.f_bfree;
+  snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", fd);
+  ok = ok && contents(path, buf, sizeof(buf), 11) > 0 && strstr(buf, "pos:\t6\n");
+  pid_t child = fork();
+  if (!child) {
+    snprintf(path, sizeof(path), "/proc/%d/fd/%d", getppid(), fd);
+    close(fd);
+    _exit(readlink(path, buf, sizeof(buf)) != 15 || memcmp(buf, "/tmp/positioned", 15));
+  }
+  int status;
+  ok = ok && child > 0 && waitpid(child, &status, 0) == child && !status;
+  close(fd);
+  unlink("/tmp/positioned");
+  if (!ok || syscall(SYS_setfsgid, -1) != getegid() || syscall(SYS_syslog, 10, 0, 0) <= 0 ||
+      syscall(SYS_syslog, 3, buf, sizeof(buf)) <= 0) {
+    return 0;
+  }
+  const char *paths[] = {"/proc/self/auxv",
+                         "/proc/self/limits",
+                         "/proc/self/cgroup",
+                         "/proc/self/io",
+                         "/proc/self/oom_score_adj",
+                         "/proc/version",
+                         "/proc/cmdline",
+                         "/proc/interrupts",
+                         "/proc/diskstats",
+                         "/proc/vmstat",
+                         "/proc/swaps",
+                         "/proc/sys/kernel/hostname",
+                         "/proc/sys/kernel/osrelease",
+                         "/proc/sys/kernel/pid_max",
+                         "/proc/sys/vm/overcommit_memory",
+                         "/sys/fs/cgroup/cgroup.procs",
+                         "/sys/class/net/lo/ifindex"};
+  for (size_t i = 0; i < sizeof(paths) / sizeof(*paths); ++i) {
+    if (contents(paths[i], buf, sizeof(buf), 64) <= 0) {
+      printf("[spore] unreadable %s\n", paths[i]);
+      return 0;
+    }
+  }
+  if (contents("/proc/sys/kernel/random/uuid", buf, sizeof(buf), 3) != 37 || buf[14] != '4' || buf[36] != '\n') {
+    return 0;
+  }
+  if (contents("/proc/self/status", buf, sizeof(buf), 512) <= 0 || !strstr(buf, "\nGroups:\t") ||
+      !strstr(buf, "\nVmRSS:\t")) {
+    return 0;
+  }
+  char *area = mmap(NULL, 128 * 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (area == MAP_FAILED) { return 0; }
+  for (int i = 0; i < 128; i += 2) {
+    if (mprotect(area + i * 4096, 4096, PROT_READ)) { return 0; }
+  }
+  ok = contents("/proc/self/maps", buf, sizeof(buf), 157) > 4096 && strstr(buf, "[stack]") &&
+       contents("/proc/self/smaps", buf, sizeof(buf), 1024) > 4096 && strstr(buf, "Rss:") &&
+       contents("/proc/self/smaps_rollup", buf, sizeof(buf), 512) > 0 && strstr(buf, "[rollup]");
+  munmap(area, 128 * 4096);
+  return ok;
+}
+
+static int dump(int fd, unsigned type) {
+  struct {
+    struct nlmsghdr h;
+    struct rtgenmsg g;
+  } request = {.h = {.nlmsg_len = sizeof(request),
+                     .nlmsg_type = type,
+                     .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP,
+                     .nlmsg_seq = type},
+               .g = {.rtgen_family = AF_INET}};
+  struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
+  if (sendto(fd, &request, sizeof(request), 0, (void *)&kernel, sizeof(kernel)) != sizeof(request)) { return 0; }
+  int found = 0;
+  for (;;) {
+    uint32_t data[512];
+    ssize_t n = recv(fd, data, sizeof(data), MSG_DONTWAIT);
+    if (n <= 0) { return 0; }
+    for (struct nlmsghdr *h = (void *)data; NLMSG_OK(h, n); h = NLMSG_NEXT(h, n)) {
+      if (h->nlmsg_seq != type || !(h->nlmsg_flags & NLM_F_MULTI)) { return 0; }
+      if (h->nlmsg_type == NLMSG_DONE) { return found || type == RTM_GETROUTE; }
+      if (h->nlmsg_type != type - 2) { return 0; }
+      found = 1;
+    }
+  }
+}
+
+static int sockets(void) {
+  int route = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
+  int tcp = socket(AF_INET, SOCK_STREAM, 0);
+  int alias = dup(tcp);
+  struct stat a, b, c;
+  int queued = -1;
+  int ok = route >= 0 && tcp >= 0 && alias >= 0 && !fstat(route, &a) && !fstat(tcp, &b) && !fstat(alias, &c) &&
+           a.st_ino && b.st_ino && a.st_ino != b.st_ino && b.st_ino == c.st_ino && !ioctl(tcp, SIOCOUTQNSD, &queued) &&
+           !queued && dump(route, RTM_GETLINK) && dump(route, RTM_GETADDR) && dump(route, RTM_GETROUTE);
+  char buf[2048], expected[64];
+  snprintf(expected, sizeof(expected), " %lu\n", (unsigned long)b.st_ino);
+  ok = ok && !listen(tcp, 2) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 && strstr(buf, expected);
+  close(alias);
+  close(tcp);
+  close(route);
+  return ok;
+}
+
+int integration_linux_interfaces(void) {
+  int a = clocks(), b = files(), c = sockets();
+  printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d)\n", a && b && c ? "PASS" : "FAIL", a, b, c);
+  return a && b && c;
+}

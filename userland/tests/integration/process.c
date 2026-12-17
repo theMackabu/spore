@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -210,7 +211,7 @@ static int exec_child_status(const char *arg, int expected) {
 static int exec_cmdline(void) {
   pid_t child = fork();
   if (child == 0) {
-    execl("/bin/exec_child", "child", "check-cmdline", "two words", "", (char *)NULL);
+    execl("/bin/exec_child", "child", "check-cmdline", "two words", "", "-c1-160", (char *)NULL);
     _exit(99);
   }
   int status;
@@ -231,6 +232,11 @@ static void *check_proc_thread(void *unused) {
   int len = snprintf(expected, sizeof(expected), "%d/task/%d", pid, tid);
   int ok =
     tid != pid && readlink("/proc/thread-self", target, sizeof(target)) == len && memcmp(target, expected, len) == 0;
+  char comm[16] = {0};
+  ok = ok && !prctl(PR_SET_NAME, "worker") && !prctl(PR_GET_NAME, comm) && !strcmp(comm, "worker");
+  int fd = open("/proc/thread-self/comm", O_RDONLY);
+  ok = ok && fd >= 0 && read(fd, comm, sizeof(comm)) == 7 && !memcmp(comm, "worker\n", 7);
+  if (fd >= 0) { close(fd); }
   DIR *tasks = opendir("/proc/self/task");
   int seen = 0;
   if (tasks == NULL) { return NULL; }
@@ -256,11 +262,14 @@ static void *check_proc_thread(void *unused) {
 }
 
 int integration_proc_self_links(void) {
+  char before[16], after[16];
+  if (prctl(PR_GET_NAME, before)) { return 0; }
   pthread_t worker;
   void *result = NULL;
   if (pthread_create(&worker, NULL, check_proc_thread, NULL) != 0 || pthread_join(worker, &result) != 0 || !result) {
     return 0;
   }
+  if (prctl(PR_GET_NAME, after) || strcmp(before, after)) { return 0; }
   char exe[128];
   char cwd[128];
   ssize_t exe_len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);

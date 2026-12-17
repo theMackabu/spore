@@ -12,6 +12,7 @@ void integration_sleep_ms(long ms);
 
 int integration_snapshot_regression(void);
 int integration_timer_budget_demo(void);
+int integration_linux_interfaces(void);
 int integration_exec_demo(void);
 int integration_exec_private_data(void);
 int integration_proc_self_links(void);
