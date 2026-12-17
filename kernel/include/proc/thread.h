@@ -44,6 +44,7 @@ enum wait_reason {
   WAIT_SIGWAIT,
   WAIT_URING,
   WAIT_KMSG,
+  WAIT_MSG,
   WAIT_SEM,
   WAIT_TRACE,
   WAIT_REASON_COUNT,

@@ -19,3 +19,8 @@ struct trap_frame;
 int sys_semget(int key, int count, unsigned flags);
 int sys_semctl(int id, int num, int cmd, uint64_t arg);
 int sys_semop(struct trap_frame *f, int id, uint64_t addr, unsigned n, uint64_t timeout);
+
+int sys_msgget(int key, unsigned flags);
+int sys_msgctl(int id, int cmd, uint64_t addr);
+int sys_msgrcv(struct trap_frame *f, int id, uint64_t addr, uint64_t size, int64_t type, unsigned flags);
+int sys_msgsnd(struct trap_frame *f, int id, uint64_t addr, uint64_t size, unsigned flags);

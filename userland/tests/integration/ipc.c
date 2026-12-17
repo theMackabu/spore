@@ -1,6 +1,8 @@
 #include "integration.h"
 #include <errno.h>
 #include <stdio.h>
+#include <string.h>
+#include <sys/msg.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
@@ -59,6 +61,32 @@ static int semaphores(void) {
   return ok && !rc;
 }
 
+static int messages(void) {
+  int id = msgget(IPC_PRIVATE, 0600);
+  if (id < 0) return 0;
+  struct {
+    long type;
+    char data[8];
+  } m = {5, "abc"}, out;
+  struct msqid_ds ds;
+  int ok = !msgsnd(id, &m, 4, 0);
+  m.type = 2;
+  ok = ok && !msgsnd(id, &m, 4, 0) && !msgctl(id, IPC_STAT, &ds) && ds.msg_qnum == 2 && ds.msg_cbytes == 8 &&
+       msgrcv(id, &out, 2, -5, 0) == -1 && errno == E2BIG && msgrcv(id, &out, 2, -5, MSG_NOERROR) == 2 &&
+       out.type == 2 && msgrcv(id, &out, 8, 0, 0) == 4 && out.type == 5 && !strcmp(out.data, "abc") &&
+       msgrcv(id, &out, 8, 0, IPC_NOWAIT) == -1 && errno == ENOMSG;
+  pid_t pid = fork();
+  if (!pid) {
+    m.type = 3;
+    _exit(msgsnd(id, &m, 4, 0) != 0);
+  }
+  int status;
+  ok = ok && pid > 0 && msgrcv(id, &out, 8, 3, 0) == 4 && waitpid(pid, &status, 0) == pid && !status;
+  int rc = msgctl(id, IPC_RMID, NULL);
+  printf("[spore] System V typed messages: %s (%d)\n", ok && !rc ? "PASS" : "FAIL", errno);
+  return ok && !rc;
+}
+
 int integration_ipc(void) {
-  return shared_memory() && semaphores();
+  return shared_memory() && semaphores() && messages();
 }
