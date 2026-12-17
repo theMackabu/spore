@@ -72,6 +72,8 @@ void tcp_queue_syn(struct open_file *listener, uint32_t src_ip, uint16_t src_por
   struct open_file *server = cell_alloc_open_file();
   if (server == NULL) { return; }
   server->type = OPEN_SOCKET;
+  socket_register(server, listener->socket_uid);
+  server->bound_ip = listener->bound_ip;
   server->net_ns = netns_retain(listener->net_ns);
   server->socket_proto = IPPROTO_TCP;
   server->so_rcvlowat = listener->so_rcvlowat;

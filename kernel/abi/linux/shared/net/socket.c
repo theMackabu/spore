@@ -143,6 +143,7 @@ int64_t sys_bind(uint64_t fd, uint64_t addr, uint64_t len) {
   }
   int rc = cell_fd_tcp_bind((int)fd, __builtin_bswap16(sa.sin_port));
   if (rc == -EBADF) { rc = cell_fd_udp_bind((int)fd, __builtin_bswap16(sa.sin_port)); }
+  if (!rc && file) { file->bound_ip = sa.sin_addr; }
   return rc < 0 ? (int64_t)rc : 0;
 }
 

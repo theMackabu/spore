@@ -65,10 +65,47 @@ int cell_socket_poll_events(const struct open_file *file, int events) {
   }
 }
 
+static struct open_file *sockets;
+
+const struct open_file *socket_first(void) {
+  return sockets;
+}
+
+void socket_register(struct open_file *file, uint32_t uid) {
+  file->socket_uid = uid;
+  file->proc_link = &sockets;
+  file->proc_next = sockets;
+  if (sockets) { sockets->proc_link = &file->proc_next; }
+  sockets = file;
+}
+
+void socket_unregister(struct open_file *file) {
+  *file->proc_link = file->proc_next;
+  if (file->proc_next) { file->proc_next->proc_link = file->proc_link; }
+}
+
+unsigned tcp_linux_state(const struct open_file *file) {
+  switch (file->tcp_state) {
+  case TCP_ESTABLISHED:
+    return file->tcp_fin ? 8 : 1;
+  case TCP_SYN_SENT:
+    return 2;
+  case TCP_SYN_RECEIVED:
+    return 3;
+  case TCP_FIN_WAIT:
+    return 4;
+  case TCP_LISTEN:
+    return 10;
+  default:
+    return 7;
+  }
+}
+
 static struct open_file *alloc_socket(uint8_t proto) {
   struct open_file *file = cell_alloc_open_file();
   if (!file) { return NULL; }
   file->type = OPEN_SOCKET;
+  socket_register(file, cell_current_fsuid());
   file->net_ns = netns_retain(cell_current_domain_internal()->net_ns);
   file->socket_proto = proto;
   if (proto == IPPROTO_TCP) { tcp_init_socket(file); }

@@ -58,6 +58,10 @@ void cell_release_open_file(struct open_file *file) {
   if (file == NULL || file->refcount == 0) { return; }
   --file->refcount;
   if (file->refcount == 0) {
+    if ((file->type == OPEN_SOCKET || file->type == OPEN_UNIX_STREAM || file->type == OPEN_UNIX_LISTENER) &&
+        file->proc_link) {
+      socket_unregister(file);
+    }
     if (file->type == OPEN_SIGNALFD) { cell_signalfd_close(); }
     if (file->type == OPEN_URING) { uring_release(&file->ring); }
     if (file->type == OPEN_VFS || file->type == OPEN_PIPE) { fsnotify_closed(file); }

@@ -23,6 +23,11 @@ struct cell_peer_cred {
   uint32_t gid;
 };
 
+void socket_register(struct open_file *file, uint32_t uid);
+void socket_unregister(struct open_file *file);
+const struct open_file *socket_first(void);
+uint32_t tcp_rx_available(const struct open_file *file);
+unsigned tcp_linux_state(const struct open_file *file);
 int cell_socket_poll_events(const struct open_file *file, int events);
 int64_t cell_socket_tcp_write_from_domain(struct domain *domain, struct open_file *file, uint64_t buf, uint64_t len);
 void cell_unix_release_file(struct open_file *file);

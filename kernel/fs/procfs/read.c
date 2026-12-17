@@ -11,6 +11,9 @@
 #include "lib/kstr.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
+#include "net/net.h"
+#include "net/socket.h"
+#include "net/unix.h"
 #include "proc/accounting.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
@@ -501,6 +504,96 @@ static int64_t read_maps(const struct proc_read *out, const struct domain *d, en
   return out->len - cursor.len;
 }
 
+static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum ramfs_device kind, unsigned slot) {
+  size_t n = 0;
+  bool datagram = f->type == OPEN_SOCKET && f->socket_proto == UNIX_DGRAM_PROTOCOL;
+  if (kind == RAMFS_DEV_NET_UNIX) {
+    if (!datagram && f->type == OPEN_SOCKET) { return 0; }
+    proc_append_str(buf, cap, &n, "0000000000000000: ");
+    proc_append_hex_digits(buf, cap, &n, f->refcount, 8);
+    proc_append_str(buf, cap, &n, f->type == OPEN_UNIX_LISTENER ? " 00000000 00010000 " : " 00000000 00000000 ");
+    proc_append_str(buf, cap, &n, datagram ? "0002 " : "0001 ");
+    proc_append_str(buf, cap, &n, (!datagram && f->unix_connected) ? "03 " : "01 ");
+    proc_append_u64(buf, cap, &n, f->file_id);
+    if (f->path[0]) {
+      proc_append_char(buf, cap, &n, ' ');
+      proc_append_str(buf, cap, &n, f->path);
+    }
+    proc_append_char(buf, cap, &n, '\n');
+    return n;
+  }
+  bool tcp = kind == RAMFS_DEV_NET_TCP;
+  if (f->type != OPEN_SOCKET || f->socket_proto != (tcp ? NET_IP_TCP : NET_IP_UDP)) { return 0; }
+  uint16_t port = tcp ? f->tcp_local_port : f->udp_local_port;
+  unsigned state = tcp ? tcp_linux_state(f) : (f->udp_connected ? 1 : 7);
+  if (!port || (tcp && state == 7)) { return 0; }
+  uint32_t peer = tcp ? f->tcp_remote_ip : f->udp_remote_ip;
+  uint32_t local = f->bound_ip;
+  if (!local && peer) {
+    struct net_config cfg;
+    net_get_config(&cfg);
+    local = net_is_loopback_addr(peer) ? peer : cfg.local_ip;
+  }
+  proc_append_str(buf, cap, &n, "  ");
+  proc_append_u64(buf, cap, &n, slot);
+  proc_append_str(buf, cap, &n, ": ");
+  proc_append_hex_digits(buf, cap, &n, local, 8);
+  proc_append_char(buf, cap, &n, ':');
+  proc_append_hex_digits(buf, cap, &n, port, 4);
+  proc_append_char(buf, cap, &n, ' ');
+  proc_append_hex_digits(buf, cap, &n, peer, 8);
+  proc_append_char(buf, cap, &n, ':');
+  proc_append_hex_digits(buf, cap, &n, tcp ? f->tcp_remote_port : f->udp_remote_port, 4);
+  proc_append_char(buf, cap, &n, ' ');
+  proc_append_hex_digits(buf, cap, &n, state, 2);
+  proc_append_char(buf, cap, &n, ' ');
+  proc_append_hex_digits(buf, cap, &n, tcp ? f->tcp_tx_bytes : 0, 8);
+  proc_append_char(buf, cap, &n, ':');
+  proc_append_hex_digits(buf, cap, &n,
+                         tcp ? (state == 10 ? f->tcp_pending_count : tcp_rx_available(f)) : f->dgram_rx_bytes, 8);
+  proc_append_str(buf, cap, &n, " 00:00000000 00000000 ");
+  proc_append_u64(buf, cap, &n, userns_visible(cell_current_domain_internal()->user_ns, false, f->socket_uid));
+  proc_append_str(buf, cap, &n, " 0 ");
+  proc_append_u64(buf, cap, &n, f->file_id);
+  proc_append_char(buf, cap, &n, '\n');
+  return n;
+}
+
+static int64_t read_sockets(struct proc_read cursor, enum ramfs_device kind) {
+  const char *header =
+    kind == RAMFS_DEV_NET_UNIX
+      ? "Num       RefCount Protocol Flags    Type St Inode Path\n"
+      : "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt uid timeout inode\n";
+  const struct open_file *f = socket_first();
+  unsigned slot = 0;
+  size_t total = 0;
+  char line[512];
+  const char *data = header;
+  size_t length = kstrlen(data);
+  for (;;) {
+    if (cursor.offset >= length) {
+      cursor.offset -= length;
+    } else {
+      int64_t n = read_text_device(&cursor, data, length);
+      if (n < 0) { return total ? (int64_t)total : n; }
+      total += n;
+      cursor.buf += n;
+      cursor.len -= n;
+      cursor.offset = 0;
+    }
+    if (!cursor.len || kind == RAMFS_DEV_NET_EMPTY) { break; }
+    length = 0;
+    while (f && !length) {
+      if (f->net_ns == cursor.domain->net_ns) { length = socket_line(line, sizeof(line), f, kind, slot); }
+      f = f->proc_next;
+    }
+    if (!length) { break; }
+    ++slot;
+    data = line;
+  }
+  return total;
+}
+
 static int64_t read_mounts(const struct proc_read *out, const struct domain *target, bool info) {
   if (!target) { return 0; }
   size_t copied = 0;
@@ -638,6 +731,11 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_mounts(&out, domain, false);
   case RAMFS_DEV_STAT:
     return read_generated_device(&out, proc_stat_text);
+  case RAMFS_DEV_NET_TCP:
+  case RAMFS_DEV_NET_UDP:
+  case RAMFS_DEV_NET_UNIX:
+  case RAMFS_DEV_NET_EMPTY:
+    return read_sockets(out, file->node.device);
   case RAMFS_DEV_NET_DEV:
     return read_generated_device(&out, proc_net_dev_text);
   case RAMFS_DEV_KMSG:

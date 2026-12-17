@@ -156,7 +156,15 @@ static bool populate_proc(struct ramfs *fs, int proc) {
     return false;
   }
   int net = ramfs_add_node(fs, proc, "net", true, true);
-  if (!add_device(fs, net, "dev", RAMFS_DEV_NET_DEV, READ_ONLY_FILE)) { return false; }
+  static const struct boot_node tables[] = {
+    {"dev", RAMFS_DEV_NET_DEV, READ_ONLY_FILE},    {"tcp", RAMFS_DEV_NET_TCP, READ_ONLY_FILE},
+    {"udp", RAMFS_DEV_NET_UDP, READ_ONLY_FILE},    {"unix", RAMFS_DEV_NET_UNIX, READ_ONLY_FILE},
+    {"tcp6", RAMFS_DEV_NET_EMPTY, READ_ONLY_FILE}, {"udp6", RAMFS_DEV_NET_EMPTY, READ_ONLY_FILE},
+    {"raw", RAMFS_DEV_NET_EMPTY, READ_ONLY_FILE},  {"raw6", RAMFS_DEV_NET_EMPTY, READ_ONLY_FILE},
+  };
+  for (size_t i = 0; i < sizeof(tables) / sizeof(*tables); ++i) {
+    if (!add_device(fs, net, tables[i].name, tables[i].device, tables[i].mode)) { return false; }
+  }
   static const struct boot_node files[] = {
     {"procinfo", RAMFS_DEV_PROCINFO, READ_ONLY_FILE},
     {"meminfo", RAMFS_DEV_MEMINFO, READ_ONLY_FILE},

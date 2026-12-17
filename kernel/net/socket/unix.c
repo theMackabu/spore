@@ -24,6 +24,7 @@ static struct open_file *unix_socket(struct net_namespace *ns, int pid, uint32_t
   struct open_file *file = cell_alloc_open_file();
   if (file) {
     file->type = OPEN_UNIX_STREAM;
+    socket_register(file, uid);
     file->net_ns = netns_retain(ns);
     file->unix_owner_pid = pid;
     file->unix_owner_uid = uid;
@@ -153,6 +154,7 @@ int cell_fd_unix_bind(int fd, const char *path) {
     return -12;
   }
   file->unix_bound = true;
+  cell_copy_open_path(file, path);
   file->node = node;
   return 0;
 }
