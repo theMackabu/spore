@@ -374,7 +374,7 @@ checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spore"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "cc",
  "goblin",
@@ -386,7 +386,7 @@ dependencies = [
 
 [[package]]
 name = "spore-browser-upgrade"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "cc",
 ]
@@ -397,7 +397,7 @@ version = "0.1.0"
 
 [[package]]
 name = "spore-kernel"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "cc",
  "spore-build",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "spore-userland"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "spore-build",
  "spore-packages",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "spore-wasm"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "aes",
  "cc",

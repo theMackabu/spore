@@ -10,7 +10,7 @@ members = ["kernel", "kernel/arch/wasm", "userland", "tests/native", "tools/pack
 default-members = ["."]
 
 [workspace.package]
-version = "0.7.5"
+version = "0.7.6"
 
 [features]
 userland = ["dep:spore-userland", "spore-kernel/userland"]
