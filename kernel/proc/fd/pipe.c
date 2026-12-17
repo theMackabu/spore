@@ -181,6 +181,10 @@ bool cell_pipe_readable(struct pipe_obj *pipe) {
   return pipe != NULL && (pipe->ring.used != 0 || pipe->writers == 0);
 }
 
+uint32_t cell_pipe_room(const struct pipe_obj *pipe) {
+  return pipe->ring.capacity - pipe->ring.used;
+}
+
 bool cell_pipe_writable(struct pipe_obj *pipe) {
   return pipe != NULL && pipe->readers != 0 && pipe->ring.used < pipe->ring.capacity;
 }

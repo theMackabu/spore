@@ -146,6 +146,23 @@ static int64_t poll_wait_check(struct thread *thread, bool commit) {
   return -EINVAL;
 }
 
+// Retry only after a zero-progress transfer. Entering through the saved
+// syscall instruction preserves the caller's address space and policy.
+int cell_retry_on_io(int fd, bool write, uint64_t ticks, struct trap_frame *frame) {
+  struct open_file *file = cell_fd_file(fd);
+  if (!file) { return -9; }
+  cell_retain_open_file(file);
+  uint64_t now = cell_uptime_ticks();
+  return cell_block_current(frame,
+                            (struct thread_wait){.reason = WAIT_POLL,
+                                                 .target = fd,
+                                                 .poll_kind = 3,
+                                                 .held_file = file,
+                                                 .poll_nfds = write ? CELL_POLLOUT : CELL_POLLIN,
+                                                 .has_deadline = ticks != 0,
+                                                 .deadline_tick = ticks > UINT64_MAX - now ? UINT64_MAX : now + ticks});
+}
+
 static void wake_poll_waiters(void) {
   if (poll_waking) { return; }
   poll_waking = true;
@@ -155,6 +172,22 @@ static void wake_poll_waiters(void) {
   size_t cursor = 0;
   struct thread *thread;
   while ((thread = cell_next_waiter(WAIT_POLL, &cursor))) {
+    if (thread->wait.poll_kind == 3) {
+      struct thread_wait *w = &thread->wait;
+      if (cell_file_at(thread->domain, w->target) != w->held_file) {
+        cell_finish_wait(thread, -9);
+      } else if (cell_thread_poll_events(thread, w->held_file, w->poll_nfds)) {
+        if (!arch_restart_syscall(&thread->tf)) {
+          cell_finish_wait(thread, -4);
+          continue;
+        }
+        thread->trace.replay = thread->trace.syscalls;
+        cell_resume_wait(thread);
+      } else if (w->has_deadline && cell_uptime_ticks() >= w->deadline_tick) {
+        cell_finish_wait(thread, -11);
+      }
+      continue;
+    }
     int64_t ready = poll_wait_check(thread, false);
     bool expired = thread->wait.has_deadline && cell_uptime_ticks() >= thread->wait.deadline_tick;
     if (ready != 0 || expired) {

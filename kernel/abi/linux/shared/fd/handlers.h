@@ -25,3 +25,7 @@ int64_t sys_epoll_ctl(uint64_t epfd, uint64_t op, uint64_t fd, uint64_t event_ad
 int64_t sys_poll_ms(struct trap_frame *frame, uint64_t fds, uint64_t nfds, int timeout);
 int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg);
 int64_t sys_record_lock(struct trap_frame *frame, uint64_t fd, uint64_t arg, bool query, bool wait, bool ofd);
+
+enum transfer_kind { COPY_RANGE, SEND_FILE, SPLICE, TEE };
+int64_t sys_transfer(struct trap_frame *frame, enum transfer_kind kind, int in_fd, uint64_t in_ptr, int out_fd,
+                     uint64_t out_ptr, uint64_t len, unsigned flags);

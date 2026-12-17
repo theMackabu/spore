@@ -31,6 +31,7 @@ bool cell_pipe_file_writable(struct open_file *file);
 bool cell_pipe_file_error(struct open_file *file);
 bool cell_pipe_file_hup(struct open_file *file);
 bool cell_pipe_readable(struct pipe_obj *pipe);
+uint32_t cell_pipe_room(const struct pipe_obj *pipe);
 bool cell_pipe_writable(struct pipe_obj *pipe);
 bool cell_pipe_hup(struct pipe_obj *pipe);
 struct unix_rights;

@@ -38,6 +38,7 @@ struct linux_tcp_info {
 };
 static_assert(sizeof(struct linux_tcp_info) == 104);
 struct linux_tcp_info tcp_linux_info(const struct open_file *file);
+int64_t cell_tcp_transfer(struct open_file *file, void *buf, size_t len, bool write, bool peek);
 unsigned tcp_linux_state(const struct open_file *file);
 int cell_socket_poll_events(const struct open_file *file, int events);
 int64_t cell_socket_tcp_write_from_domain(struct domain *domain, struct open_file *file, uint64_t buf, uint64_t len);

@@ -1,5 +1,6 @@
 #include "abi/linux/shared/message.h"
 #include "internal.h"
+#include "lib/mem.h"
 #include "net/net.h"
 #include "proc/domain.h"
 #include "proc/memory.h"
@@ -125,4 +126,26 @@ int64_t cell_fd_socket_recvmsg(int fd, uint64_t msg_addr, uint32_t flags, bool d
   if (got != -EAGAIN || !can_block) { return got; }
   return cell_block_current_on_socket_msg_timeout(fd, msg_addr, msg.iov, (uint64_t)msg.iovlen, msg.name,
                                                   msg.namelen_addr, flags, file->so_rcvtimeo_ticks, frame);
+}
+
+static int copy_kernel_source(void *context, uint8_t *dst, size_t len) {
+  uint8_t **src = context;
+  kmemcpy(dst, *src, len);
+  *src += len;
+  return 0;
+}
+
+static int copy_kernel_destination(void *context, const uint8_t *src, size_t len) {
+  uint8_t **dst = context;
+  if (*dst) {
+    kmemcpy(*dst, src, len);
+    *dst += len;
+  }
+  return 0;
+}
+
+int64_t cell_tcp_transfer(struct open_file *file, void *buf, size_t len, bool write, bool peek) {
+  uint8_t *cursor = buf;
+  return write ? tcp_write_stream(file, len, copy_kernel_source, &cursor)
+               : tcp_read_stream(file, len, peek ? MSG_PEEK : 0, copy_kernel_destination, &cursor);
 }

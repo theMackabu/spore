@@ -15,7 +15,10 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/select.h>
+#include <sys/sendfile.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 
 #include <sys/time.h>
 #include <sys/uio.h>
@@ -277,6 +280,43 @@ static bool check_record_locks(int fd, bool locked) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+static bool file_transfers(void) {
+  int in = open("/tmp/xfer-in", O_CREAT | O_TRUNC | O_RDWR, 0600);
+  int out = open("/tmp/xfer-out", O_CREAT | O_TRUNC | O_RDWR, 0600);
+  int p[2], q[2], pair[2];
+  if (in < 0 || out < 0 || pipe(p) || pipe(q) || socketpair(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0, pair)) {
+    return false;
+  }
+  unlink("/tmp/xfer-in");
+  unlink("/tmp/xfer-out");
+  char b[16];
+  off_t x = 1, y = 3;
+  bool ok = write(in, "0123456789", 10) == 10 && syscall(SYS_copy_file_range, in, &x, out, &y, 5, 0) == 5 && x == 6 &&
+            y == 8 && lseek(in, 0, SEEK_CUR) == 10 && lseek(out, 0, SEEK_CUR) == 0 && pread(out, b, 5, 3) == 5 &&
+            !memcmp(b, "12345", 5) && sendfile(pair[0], in, &x, 20) == 4 && x == 10 && read(pair[1], b, 4) == 4 &&
+            !memcmp(b, "6789", 4) && tee(p[0], q[1], 3, SPLICE_F_NONBLOCK) == -1 && errno == EAGAIN &&
+            lseek(in, 0, SEEK_SET) == 0 && splice(in, NULL, p[1], NULL, 6, 0) == 6 && tee(p[0], q[1], 4, 0) == 4 &&
+            read(q[0], b, 4) == 4 && !memcmp(b, "0123", 4) && splice(p[0], NULL, out, NULL, 6, 0) == 6 &&
+            pread(out, b, 6, 0) == 6 && !memcmp(b, "012345", 6);
+  pid_t child = fork();
+  if (!child) {
+    usleep(10000);
+    _exit(write(p[1], "xyz", 3) != 3);
+  }
+  int status;
+  ok = ok && child > 0 && splice(p[0], NULL, q[1], NULL, 3, 0) == 3 && read(q[0], b, 3) == 3 && !memcmp(b, "xyz", 3);
+  if (child > 0) { ok &= waitpid(child, &status, 0) == child && !status; }
+  close(in);
+  close(out);
+  for (int i = 0; i < 2; ++i) {
+    close(pair[i]);
+    close(p[i]);
+    close(q[i]);
+  }
+  printf("[spore] file, socket and pipe transfers: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static bool pipe_resizing(void) {
   int p[2];
   if (pipe2(p, O_NONBLOCK)) { return false; }
@@ -506,10 +546,10 @@ int integration_fs_demo(void) {
   if (!saw_b) { ok = 0; }
   if (!rename_entries("/rename-check") || !rename_entries("/tmp/rename-check") || !open_unlinked_ext2() ||
       !removal_errors("/unlink-test", 1) || !removal_errors("/tmp/unlink-test", 0) || !flock_regression() ||
-      !pipe_resizing() || !record_lock_regression() || !inotify_shared_watch() || !integration_notify_suite() ||
-      !fd_limit_regression() || !eventfd_counter() || !epoll_watch_lifetime() || !epoll_ready_queue() ||
-      !integration_fifo_suite() || !integration_open_suite() || !pathname_page_boundary() || !getdents_proc_batches() ||
-      !getdents_fault_resume()) {
+      !file_transfers() || !pipe_resizing() || !record_lock_regression() || !inotify_shared_watch() ||
+      !integration_notify_suite() || !fd_limit_regression() || !eventfd_counter() || !epoll_watch_lifetime() ||
+      !epoll_ready_queue() || !integration_fifo_suite() || !integration_open_suite() || !pathname_page_boundary() ||
+      !getdents_proc_batches() || !getdents_fault_resume()) {
     ok = 0;
   }
   if (unlink("b") != 0) { ok = 0; }

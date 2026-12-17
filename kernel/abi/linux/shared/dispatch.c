@@ -236,6 +236,10 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_RT_TGSIGQUEUEINFO] = &&l_rt_tgsigqueueinfo,
     [SYS_PIDFD_SEND_SIGNAL] = &&l_pidfd_send_signal,
     [SYS_WAITID] = &&l_waitid,
+    [SYS_COPY_FILE_RANGE] = &&l_copy_file_range,
+    [SYS_SENDFILE] = &&l_sendfile,
+    [SYS_SPLICE] = &&l_splice,
+    [SYS_TEE] = &&l_tee,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -679,6 +683,14 @@ l_waitid:
   return cell_waitid((int)a0, (int)a1, a2, (unsigned)a3, a4, f);
 l_clone3:
   return sys_clone3(f, a0, a1);
+l_copy_file_range:
+  return sys_transfer(f, COPY_RANGE, a0, a1, a2, a3, a4, a5);
+l_sendfile:
+  return sys_transfer(f, SEND_FILE, a1, a2, a0, 0, a3, 0);
+l_splice:
+  return sys_transfer(f, SPLICE, a0, a1, a2, a3, a4, a5);
+l_tee:
+  return sys_transfer(f, TEE, a0, 0, a1, 0, a2, a3);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;
