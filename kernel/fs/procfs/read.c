@@ -27,6 +27,11 @@
 
 #include <stddef.h>
 
+#define STRINGIFY_VERSION_PART(n) #n
+#define VERSION_PART(n) STRINGIFY_VERSION_PART(n)
+#define CLANG_RELEASE                                                                                                  \
+  VERSION_PART(__clang_major__) "." VERSION_PART(__clang_minor__) "." VERSION_PART(__clang_patchlevel__)
+
 static char boot_cmdline[4096];
 static size_t boot_cmdline_len;
 
@@ -674,7 +679,7 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
   }
   case RAMFS_DEV_VERSION: {
     static const char version[] =
-      "Linux version " SPORE_VERSION " (Spore) (clang " __clang_version__ ") " __DATE__ " " __TIME__ " UTC\n";
+      "Linux version " SPORE_VERSION " (Spore) (clang " CLANG_RELEASE ") " __DATE__ " " __TIME__ " UTC\n";
     return read_text_device(&out, version, sizeof(version) - 1);
   }
   case RAMFS_DEV_CMDLINE:

@@ -162,7 +162,7 @@ static int files(void) {
     return 0;
   }
   if (contents("/proc/version", buf, sizeof(buf), 9) <= 0 || strncmp(buf, "Linux version ", 14) ||
-      !strstr(buf, "(Spore)")) {
+      !strstr(buf, "(Spore)") || strstr(buf, " )")) {
     return 0;
   }
   if (contents("/proc/cmdline", buf, sizeof(buf), 5) <= 0 || !strstr(buf, "init=/sbin/init")) { return 0; }
