@@ -10,7 +10,6 @@ struct vfs_mount;
 size_t proc_mount_line(char *dst, size_t cap, const struct vfs_mount *mount, bool info);
 size_t proc_stat_text(char *dst, size_t cap);
 size_t proc_net_dev_text(char *dst, size_t cap);
-size_t proc_kmsg_text(char *dst, size_t cap);
 size_t proc_filesystems_text(char *dst, size_t cap);
 size_t proc_partitions_text(char *dst, size_t cap);
 size_t proc_devices_text(char *dst, size_t cap);

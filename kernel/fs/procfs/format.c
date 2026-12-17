@@ -315,10 +315,6 @@ size_t proc_fsstats_text(char *dst, size_t cap) {
   return len;
 }
 
-size_t proc_kmsg_text(char *dst, size_t cap) {
-  return (size_t)klog_copy(dst, cap);
-}
-
 size_t proc_fs_root_text(char *dst, size_t cap) {
   size_t len = 0;
   proc_append_str(dst, cap, &len, "ext2 root filesystem mounted at /\n");

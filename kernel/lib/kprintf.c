@@ -8,7 +8,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-static char kernel_log[16384];
+static char kernel_log[KLOG_CAPACITY];
 static uint64_t kernel_log_head;
 static uint64_t kernel_log_len;
 static bool kernel_log_handoff;
@@ -23,9 +23,19 @@ static void klog_store(char c) {
   if (kernel_log_len < sizeof(kernel_log)) { ++kernel_log_len; }
 }
 
-uint64_t klog_copy(char *dst, uint64_t cap) {
-  uint64_t n = kernel_log_len < cap ? kernel_log_len : cap;
-  uint64_t start = (kernel_log_head + sizeof(kernel_log) - kernel_log_len) % sizeof(kernel_log);
+uint64_t klog_size(void) {
+  return kernel_log_len;
+}
+
+void klog_clear(void) {
+  kernel_log_len = 0;
+}
+
+uint64_t klog_read(char *dst, uint64_t cap, uint64_t offset) {
+  if (offset >= kernel_log_len) { return 0; }
+  uint64_t n = kernel_log_len - offset;
+  if (n > cap) { n = cap; }
+  uint64_t start = kernel_log_head + sizeof(kernel_log) - kernel_log_len + offset;
   for (uint64_t i = 0; i < n; ++i) {
     dst[i] = kernel_log[(start + i) % sizeof(kernel_log)];
   }

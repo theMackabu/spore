@@ -172,6 +172,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_GETGID] = &&l_getgid,
     [SYS_GETEGID] = &&l_getegid,
     [SYS_GETTID] = &&l_gettid,
+    [SYS_SYSLOG] = &&l_syslog,
     [SYS_SYSINFO] = &&l_sysinfo,
     [SYS_SOCKET] = &&l_socket,
     [SYS_SOCKETPAIR] = &&l_socketpair,
@@ -509,6 +510,8 @@ l_getrusage:
   return sys_getrusage((int)a0, a1);
 l_prlimit64:
   return sys_prlimit64(a0, a1, a2, a3);
+l_syslog:
+  return sys_syslog(a0, a1, a2);
 l_sysinfo:
   return sys_sysinfo(a0);
 l_setresuid:

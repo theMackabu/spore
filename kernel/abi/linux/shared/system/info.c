@@ -1,11 +1,13 @@
 #include "proc/info.h"
 #include "../usercopy.h"
 #include "handlers.h"
+#include "lib/kprintf.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
 #include "proc/accounting.h"
 #include "proc/capabilities.h"
 #include "proc/domain.h"
+#include "proc/pid_namespace.h"
 #include "proc/uts.h"
 
 enum { EPERM = 1, EFAULT = 14, EINVAL = 22 };
@@ -84,4 +86,28 @@ int64_t sys_sysinfo(uint64_t info_addr) {
   info.procs = (uint16_t)cell_proc_info(NULL, 0);
   info.mem_unit = PAGE_SIZE;
   return vmm_copy_to_user(syscall_active_as(), info_addr, &info, sizeof(info)) ? 0 : -(int64_t)EFAULT;
+}
+
+int64_t sys_syslog(int action, uint64_t buf, int len) {
+  const struct domain *d = cell_current_domain_internal();
+  if (d->user_ns || pidns_active(d)) { return -EPERM; }
+  if (action == 10) { return KLOG_CAPACITY; } // SIZE_BUFFER
+  if (action != 3 && !cell_capable(CAP_SYS_ADMIN)) { return -EPERM; }
+  if (action == 0 || action == 1) { return 0; }
+  if (action == 5) {
+    klog_clear();
+    return 0;
+  }
+  if (action != 3 && action != 4) { return -EINVAL; } // READ_ALL, READ_CLEAR
+  if (len < 0) { return -EINVAL; }
+  uint64_t size = klog_size(), n = (uint64_t)len < size ? (uint64_t)len : size;
+  if (n && !syscall_user_writable(buf, n)) { return -EFAULT; }
+  char chunk[512];
+  for (uint64_t done = 0; done < n;) {
+    uint64_t part = klog_read(chunk, sizeof(chunk), size - n + done);
+    if (!part || !vmm_copy_to_user(syscall_active_as(), buf + done, chunk, part)) { return -EFAULT; }
+    done += part;
+  }
+  if (action == 4) { klog_clear(); }
+  return n;
 }

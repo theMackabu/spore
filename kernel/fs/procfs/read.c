@@ -5,6 +5,7 @@
 #include "arch/cpuinfo.h"
 #include "arch/smp.h"
 #include "fs/procfs_format.h"
+#include "lib/kprintf.h"
 #include "lib/kstr.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
@@ -530,7 +531,12 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_net_dev_text);
   case RAMFS_DEV_KMSG:
     if (domain->user_ns || pidns_active(domain)) { return -1; }
-    return read_generated_device(&out, proc_kmsg_text);
+    {
+      char chunk[4096];
+      size_t n = klog_read(chunk, len < sizeof(chunk) ? len : sizeof(chunk), offset);
+      out.offset = 0;
+      return read_text_device(&out, chunk, n);
+    }
   case RAMFS_DEV_FILESYSTEMS:
     return read_generated_device(&out, proc_filesystems_text);
   case RAMFS_DEV_PARTITIONS:
