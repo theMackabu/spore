@@ -26,6 +26,7 @@ static void mark_domain_exited(struct domain *domain, int status) {
 
 static void finish_exit(struct thread *thread, struct trap_frame *frame) {
   struct domain *domain = thread->domain;
+  cell_perf_exit(thread);
   cell_trace_exit(thread, (domain->exit_status & 255) << 8);
   thread->state = THREAD_ZOMBIE;
   thread->running_cpu = -1;
@@ -68,6 +69,7 @@ void cell_exit_group_current(int status, struct trap_frame *frame) {
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *sibling = cell_thread_slot(i);
     if (sibling != NULL && sibling != thread && sibling->domain == domain) {
+      cell_perf_exit(sibling);
       cell_trace_exit(sibling, (status & 255) << 8);
       cell_free_signals(&sibling->queued_signals);
       cell_clear_wait(sibling);

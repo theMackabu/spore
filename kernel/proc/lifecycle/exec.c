@@ -27,6 +27,7 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
       cell_clear_wait(thread);
       pidns_drop_id(thread->pid_entry);
       thread->pid_entry = NULL;
+      cell_perf_exit(thread);
       thread->state = THREAD_UNUSED;
       thread->domain = NULL;
       if (domain->refcount > 0) { --domain->refcount; }
