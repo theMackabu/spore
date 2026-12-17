@@ -176,7 +176,10 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   struct cell_memory_accounting mem = {0};
   (void)cell_memory_accounting(domain, &mem);
   proc_append_str(dst, cap, &len, "Name:\t");
-  proc_append_str(dst, cap, &len, task_name(task));
+  for (const char *p = task_name(task); *p; ++p) {
+    if (*p == '\n' || *p == '\\') { proc_append_char(dst, cap, &len, '\\'); }
+    proc_append_char(dst, cap, &len, *p == '\n' ? 'n' : *p);
+  }
   proc_append_str(dst, cap, &len, "\nUmask:\t0");
   for (int shift = 6; shift >= 0; shift -= 3) {
     proc_append_char(dst, cap, &len, '0' + ((domain->umask >> shift) & 7));
@@ -185,7 +188,7 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   enum thread_state state = task->thread ? task->thread->state : cell_domain_state(domain);
   proc_append_char(dst, cap, &len, proc_state_char(state));
   proc_append_str(dst, cap, &len, " (");
-  proc_append_str(dst, cap, &len, thread_state_text(state));
+  proc_append_str(dst, cap, &len, state == THREAD_BLOCKED ? "sleeping" : thread_state_text(state));
   proc_append_str(dst, cap, &len, ")\nTgid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->id));
   proc_append_str(dst, cap, &len, "\nPid:\t");
@@ -211,9 +214,9 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->saved_gid));
   proc_append_char(dst, cap, &len, '\t');
   proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->egid));
-  proc_append_str(dst, cap, &len, "\nGroups:");
+  proc_append_str(dst, cap, &len, "\nGroups:\t");
   for (unsigned i = 0; i < domain->group_count; ++i) {
-    proc_append_char(dst, cap, &len, ' ');
+    if (i) { proc_append_char(dst, cap, &len, ' '); }
     proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->groups[i]));
   }
   const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
