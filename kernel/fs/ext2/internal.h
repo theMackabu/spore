@@ -93,6 +93,7 @@ struct ext2_inode_disk {
   uint32_t flags;
   uint32_t osd1;
   uint32_t block[15];
+  uint32_t generation, file_acl;
 };
 
 struct ext2plus_header {
@@ -169,3 +170,5 @@ bool ext2_check_refs(struct ext2_fs *fs, bool remount);
 bool ext2_set_orphan(struct ext2_fs *fs, uint32_t ino, bool orphan, bool linkable);
 bool ext2_inode_linkable(struct ext2_fs *fs, uint32_t ino);
 bool ext2_parent_inode(struct ext2_fs *fs, const struct ext2_node *dir, uint32_t *ino);
+
+bool ext2_reclaim_inode(struct ext2_fs *fs, struct ext2_node *node);

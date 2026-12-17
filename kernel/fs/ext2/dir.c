@@ -397,7 +397,7 @@ static int drop_link(struct ext2_fs *fs, struct ext2_node *node) {
   node->ctime = ext2_now_sec();
   if (!ext2_write_inode(fs, node)) { return -EXT2_EIO; }
   if (node->links_count || ext2_set_orphan(fs, node->ino, true, false)) { return 0; }
-  return ext2_truncate(fs, node, 0) && ext2_free_inode(fs, node->ino) ? 0 : -EXT2_EIO;
+  return ext2_reclaim_inode(fs, node) ? 0 : -EXT2_EIO;
 }
 
 int ext2_remove_from(struct ext2_fs *fs, uint32_t root_ino, const char *path) {

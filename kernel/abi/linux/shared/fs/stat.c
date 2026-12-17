@@ -191,17 +191,6 @@ int64_t sys_statx(uint64_t dirfd, uint64_t path_addr, uint64_t flags, uint64_t m
   return copy_result(statx_addr, &st, sizeof(st));
 }
 
-int64_t sys_listxattr(uint64_t path_addr, bool nofollow) {
-  struct vfs_node node;
-  int rc = syscall_lookup_at(AT_FDCWD, path_addr, nofollow ? AT_SYMLINK_NOFOLLOW : 0, 0, &node, NULL);
-  return rc ? rc : -EOPNOTSUPP;
-}
-
-int64_t sys_flistxattr(uint64_t fd) {
-  struct open_file *file = cell_fd_file(fd);
-  return file && !(file->flags & LINUX_O_PATH) ? -EOPNOTSUPP : -EBADF;
-}
-
 int64_t sys_newfstatat(uint64_t dirfd, uint64_t path_addr, uint64_t stat_addr, uint64_t flags) {
   struct vfs_node node;
   int rc = lookup_stat(dirfd, path_addr, flags, &node);

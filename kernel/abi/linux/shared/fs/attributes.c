@@ -4,6 +4,8 @@
 #include "file_abi.h"
 #include "fs/notify.h"
 #include "fs/vfs.h"
+#include "lib/mem.h"
+#include "mm/table.h"
 #include "proc/accounting.h"
 #include "proc/capabilities.h"
 #include "proc/domain.h"
@@ -181,5 +183,49 @@ int sys_fallocate(int fd, unsigned mode, uint64_t offset, uint64_t len) {
   }
   int rc = vfs_fallocate(&file->node, offset, end, mode & KEEP_SIZE, mode & PUNCH_HOLE);
   if (!rc) { fsnotify_file_event(file, FS_MODIFY); }
+  return rc;
+}
+
+int64_t sys_xattr(unsigned op, unsigned kind, uint64_t id, uint64_t name, uint64_t value, uint64_t size,
+                  unsigned flags) {
+  bool write = op == XATTR_SET || op == XATTR_REMOVE;
+  if (flags > 2) return -EINVAL;
+  struct attr_target t = {0};
+  int rc = 0;
+  if (write)
+    rc = attr_target(kind == 2 ? id : (uint64_t)AT_FDCWD, id, kind == 1 ? AT_SYMLINK_NOFOLLOW : 0, kind == 2, &t);
+  else if (kind == 2) {
+    t.file = cell_fd_file(id);
+    if (!t.file || (t.file->flags & LINUX_O_PATH) || !cell_fd_stat((int)id, &t.node)) return -EBADF;
+  } else rc = syscall_lookup_at(AT_FDCWD, id, kind == 1 ? AT_SYMLINK_NOFOLLOW : 0, CELL_FS_READ, &t.node, NULL);
+  if (rc) return rc;
+  char key[256] = {0};
+  if (op != XATTR_LIST) {
+    int n = syscall_read_user_string(name, key, sizeof(key));
+    if (n < 0) return n == -E2BIG ? -34 : n;
+    if (n == 1) return -34;
+    if (kmemcmp(key, "user.", 5)) return -EOPNOTSUPP;
+    if (n == 6) return -EINVAL;
+    if ((t.node.mode & S_IFMT) != S_IFREG && (t.node.mode & S_IFMT) != 0040000) return write ? -EPERM : -61;
+    if (write && (t.node.mode & S_IFMT) == 0040000 && (t.node.mode & 01000) && t.node.uid != cell_current_fsuid() &&
+        !cell_capable(CAP_FOWNER))
+      return -EPERM;
+    if (!syscall_node_access_allowed(&t.node, write ? W_OK : R_OK)) return -EACCES;
+  }
+  if (size > 4096) {
+    if (write) return -E2BIG;
+    size = 4096;
+  }
+  void *data = size ? table_alloc(1, size) : NULL;
+  if (size && !data) return -12;
+  if (write && size &&
+      (!syscall_user_readable(value, size) || !vmm_copy_from_user(syscall_active_as(), data, value, size)))
+    rc = -EFAULT;
+  else rc = vfs_xattr(&t.node, op, key + 5, data, size, flags);
+  if (!write && rc > 0 && size &&
+      (!syscall_user_writable(value, rc) || !vmm_copy_to_user(syscall_active_as(), value, data, rc)))
+    rc = -EFAULT;
+  if (write && !rc) notify_attr(&t, FS_ATTRIB);
+  if (data) table_free(data, 1, size);
   return rc;
 }

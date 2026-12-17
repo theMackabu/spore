@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "lib/mem.h"
 #include "mm/table.h"
 
 #if __STDC_HOSTED__
@@ -69,6 +70,7 @@ void ramfs_set_reclaim_callback(struct ramfs *fs, ramfs_reclaim_fn callback) {
 static void destroy_inode(const struct ramfs_table *t, struct ramfs_mem_node *node) {
   if (t->reclaim && node->link_target < 0) { t->reclaim(t->owner, node->mount, node->ino); }
   if ((node->mode & 0170000) == 0120000 && node->writable && node->link_target < 0) { --ramfs_symlink_count; }
+  if (node->xattrs) table_free(node->xattrs, 1, 4096);
   ramfs_free_node_pages(t->owner, node);
 #if __STDC_HOSTED__
   free(node);
@@ -138,4 +140,21 @@ void ramfs_destroy(struct ramfs *fs) {
     table_free(t, 1, table_bytes(t->capacity));
   }
   *fs = (struct ramfs){0};
+}
+
+int ramfs_xattr_block(struct ramfs *fs, int index, void *block, bool store) {
+  struct ramfs_mem_node *node = ramfs_get_inode(fs, index);
+  if (!node) return -2;
+  if (store) {
+    if (!block) {
+      if (node->xattrs) table_free(node->xattrs, 1, 4096);
+      node->xattrs = NULL;
+    } else {
+      if (!node->xattrs) node->xattrs = table_alloc(1, 4096);
+      if (!node->xattrs) return -12;
+      kmemcpy(node->xattrs, block, 4096);
+    }
+    node->ctime = ramfs_now_sec;
+  } else if (node->xattrs) kmemcpy(block, node->xattrs, 4096);
+  return 0;
 }

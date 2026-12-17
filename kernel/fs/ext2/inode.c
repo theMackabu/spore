@@ -13,6 +13,7 @@ static void decode_inode(uint32_t ino, const struct ext2_inode_disk *inode, stru
   out->atime = inode->atime;
   out->ctime = inode->ctime;
   out->mtime = inode->mtime;
+  out->xattr_block = inode->file_acl;
   out->sectors_count = inode->sectors_count;
   for (size_t i = 0; i < 15; ++i) {
     out->blocks[i] = inode->block[i];
@@ -28,6 +29,7 @@ static void encode_inode(const struct ext2_node *node, struct ext2_inode_disk *i
   inode->ctime = node->ctime;
   inode->mtime = node->mtime;
   inode->links_count = node->links_count;
+  inode->file_acl = node->xattr_block;
   inode->sectors_count = node->sectors_count;
   for (size_t i = 0; i < 15; ++i) {
     inode->block[i] = node->blocks[i];
@@ -328,4 +330,46 @@ bool ext2_set_times(struct ext2_fs *fs, uint32_t ino, uint32_t atime, uint32_t m
   node.mtime = mtime;
   node.ctime = ext2_now_sec();
   return ext2_write_inode(fs, &node);
+}
+
+// External attribute blocks can be shared by other inodes. Publish a new block
+// before releasing the old reference so readers never see a partial update.
+static bool release_xattrs(struct ext2_fs *fs, uint32_t block) {
+  if (!block) return true;
+  uint32_t header[3];
+  uint64_t off = (uint64_t)block * fs->block_size;
+  if (!ext2_read_bytes(fs, off, header, sizeof(header)) || header[0] != 0xea020000 || !header[1] || header[2] != 1)
+    return false;
+  if (--header[1]) return ext2_write_bytes(fs, off, header, sizeof(header));
+  return ext2_free_block(fs, block);
+}
+
+bool ext2_reclaim_inode(struct ext2_fs *fs, struct ext2_node *node) {
+  return ext2_truncate(fs, node, 0) && release_xattrs(fs, node->xattr_block) && ext2_free_inode(fs, node->ino);
+}
+
+int ext2_xattr_block(struct ext2_fs *fs, uint32_t ino, void *block, bool store) {
+  struct ext2_node node;
+  if (!ext2_inode(fs, ino, &node)) return -EXT2_EIO;
+  uint32_t old = node.xattr_block;
+  if (!store) return old && !ext2_read_block(fs, old, block) ? -EXT2_EIO : 0;
+  node.xattr_block = 0;
+  if (block) {
+    struct ext2_super sb;
+    if (!ext2_read_super(fs, &sb)) return -EXT2_EIO;
+    if (!(sb.feature_compat & 8)) {
+      sb.feature_compat |= 8;
+      if (!ext2_write_super(fs, &sb)) return -EXT2_EIO;
+    }
+    int rc = ext2_alloc_block(fs, &node.xattr_block, false);
+    if (rc) return rc;
+    if (!ext2_write_block(fs, node.xattr_block, block)) goto fail;
+  }
+  node.ctime = ext2_now_sec();
+  if (old) node.sectors_count -= fs->block_size / 512;
+  if (block) node.sectors_count += fs->block_size / 512;
+  if (ext2_write_inode(fs, &node)) return release_xattrs(fs, old) ? 0 : -EXT2_EIO;
+fail:
+  if (node.xattr_block) ext2_free_block(fs, node.xattr_block);
+  return -EXT2_EIO;
 }

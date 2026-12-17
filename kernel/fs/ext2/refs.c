@@ -48,8 +48,7 @@ static bool reap(struct inode_ref **slot) {
   struct inode_ref *ref = *slot;
   if (ref->orphan) {
     struct ext2_node node;
-    if (!ext2_read_inode(ref->fs, ref->ino, &node) || node.links_count || !ext2_truncate(ref->fs, &node, 0) ||
-        !ext2_free_inode(ref->fs, ref->ino)) {
+    if (!ext2_read_inode(ref->fs, ref->ino, &node) || node.links_count || !ext2_reclaim_inode(ref->fs, &node)) {
       return false;
     }
   }

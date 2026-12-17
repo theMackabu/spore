@@ -4,6 +4,7 @@
 
 extern size_t ramfs_symlink_count;
 struct ramfs_mem_node {
+  void *xattrs;
   bool is_dir;
   bool writable;
   enum ramfs_mount mount;

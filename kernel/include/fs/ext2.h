@@ -23,6 +23,7 @@ struct __attribute__((aligned(8))) ext2_node {
   uint32_t mtime;
   uint32_t sectors_count;
   uint32_t blocks[15];
+  uint32_t xattr_block;
 };
 
 struct ext2_dir_cache;
@@ -156,3 +157,5 @@ bool ext2_drop_cache(struct ext2_fs *fs);
 uint64_t ext2_cache_used_pages(void);
 struct ext2_stats ext2_get_stats(void);
 int ext2_fallocate(struct ext2_fs *fs, struct ext2_node *node, uint64_t start, uint64_t end, bool keep, bool punch);
+
+int ext2_xattr_block(struct ext2_fs *fs, uint32_t ino, void *block, bool store);

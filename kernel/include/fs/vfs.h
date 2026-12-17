@@ -188,3 +188,7 @@ bool vfs_sync_storage(void);
 bool vfs_sync(void);
 bool vfs_shutdown(void);
 int vfs_fallocate(const struct vfs_node *node, uint64_t start, uint64_t end, bool keep, bool punch);
+
+enum xattr_op { XATTR_GET, XATTR_LIST, XATTR_SET, XATTR_REMOVE };
+int vfs_xattr(const struct vfs_node *node, enum xattr_op op, const char *name, void *value, size_t size,
+              unsigned flags);

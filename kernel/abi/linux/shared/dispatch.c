@@ -267,6 +267,15 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_MLOCKALL] = &&l_mlockall,
     [SYS_MUNLOCKALL] = &&l_munlockall,
     [SYS_FALLOCATE] = &&l_fallocate,
+    [SYS_SETXATTR] = &&l_setxattr,
+    [SYS_LSETXATTR] = &&l_lsetxattr,
+    [SYS_FSETXATTR] = &&l_fsetxattr,
+    [SYS_GETXATTR] = &&l_getxattr,
+    [SYS_LGETXATTR] = &&l_lgetxattr,
+    [SYS_FGETXATTR] = &&l_fgetxattr,
+    [SYS_REMOVEXATTR] = &&l_removexattr,
+    [SYS_LREMOVEXATTR] = &&l_lremovexattr,
+    [SYS_FREMOVEXATTR] = &&l_fremovexattr,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -541,11 +550,11 @@ l_pipe2:
 l_lseek:
   return cell_fd_lseek((int)a0, (int64_t)a1, (int)a2);
 l_listxattr:
-  return sys_listxattr(a0, false);
+  return sys_xattr(XATTR_LIST, 0, a0, 0, a1, a2, 0);
 l_llistxattr:
-  return sys_listxattr(a0, true);
+  return sys_xattr(XATTR_LIST, 1, a0, 0, a1, a2, 0);
 l_flistxattr:
-  return sys_flistxattr(a0);
+  return sys_xattr(XATTR_LIST, 2, a0, 0, a1, a2, 0);
 l_fstat:
   return sys_fstat(a0, a1);
 l_newfstatat:
@@ -766,6 +775,24 @@ l_munlockall:
   return sys_mlockall(0, true);
 l_fallocate:
   return sys_fallocate((int)a0, (unsigned)a1, a2, a3);
+l_setxattr:
+  return sys_xattr(XATTR_SET, 0, a0, a1, a2, a3, a4);
+l_lsetxattr:
+  return sys_xattr(XATTR_SET, 1, a0, a1, a2, a3, a4);
+l_fsetxattr:
+  return sys_xattr(XATTR_SET, 2, a0, a1, a2, a3, a4);
+l_getxattr:
+  return sys_xattr(XATTR_GET, 0, a0, a1, a2, a3, 0);
+l_lgetxattr:
+  return sys_xattr(XATTR_GET, 1, a0, a1, a2, a3, 0);
+l_fgetxattr:
+  return sys_xattr(XATTR_GET, 2, a0, a1, a2, a3, 0);
+l_removexattr:
+  return sys_xattr(XATTR_REMOVE, 0, a0, a1, 0, 0, 0);
+l_lremovexattr:
+  return sys_xattr(XATTR_REMOVE, 1, a0, a1, 0, 0, 0);
+l_fremovexattr:
+  return sys_xattr(XATTR_REMOVE, 2, a0, a1, 0, 0, 0);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

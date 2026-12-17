@@ -23,6 +23,7 @@
 #include <sys/time.h>
 #include <sys/uio.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 static int inotify_shared_watch(void) {
@@ -278,6 +279,25 @@ static bool check_record_locks(int fd, bool locked) {
   }
   int status;
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+}
+
+static bool check_xattrs(const char *path, const char *alias) {
+  int fd = open(path, O_CREAT | O_RDWR | O_TRUNC, 0600);
+  char buf[64];
+  const char data[] = "a\0bc";
+  bool ok = fd >= 0 && !setxattr(path, "user.key", data, sizeof(data), XATTR_CREATE) &&
+            fsetxattr(fd, "user.key", "", 0, XATTR_CREATE) < 0 && errno == EEXIST && !link(path, alias) &&
+            getxattr(alias, "user.key", NULL, 0) == sizeof(data) && fgetxattr(fd, "user.key", buf, 1) < 0 &&
+            errno == ERANGE && !lsetxattr(alias, "user.b", "", 0, 0) && listxattr(path, NULL, 0) == 16 &&
+            flistxattr(fd, buf, sizeof(buf)) == 16 && !memcmp(buf, "user.b\0user.key", 16) &&
+            lgetxattr(path, "user.key", buf, sizeof(buf)) == sizeof(data) && !memcmp(buf, data, sizeof(data)) &&
+            !lremovexattr(alias, "user.b") && !unlink(alias) && !unlink(path) &&
+            !fsetxattr(fd, "user.key", "xy", 2, XATTR_REPLACE) && fgetxattr(fd, "user.key", buf, sizeof(buf)) == 2 &&
+            !memcmp(buf, "xy", 2) && !fremovexattr(fd, "user.key") && fgetxattr(fd, "user.key", buf, sizeof(buf)) < 0 &&
+            errno == ENODATA;
+  if (fd >= 0) close(fd);
+  printf("[spore] extended attributes %s: %s (%d)\n", path, ok ? "PASS" : "FAIL", errno);
+  return ok;
 }
 
 static bool allocate_and_punch(const char *path) {
@@ -578,6 +598,7 @@ int integration_fs_demo(void) {
   if (!saw_b) { ok = 0; }
   if (!rename_entries("/rename-check") || !rename_entries("/tmp/rename-check") || !open_unlinked_ext2() ||
       !removal_errors("/unlink-test", 1) || !removal_errors("/tmp/unlink-test", 0) || !flock_regression() ||
+      !check_xattrs("/tmp/attr", "/tmp/attr2") || !check_xattrs("/attr", "/attr2") ||
       !allocate_and_punch("/tmp/alloc") || !allocate_and_punch("/alloc") || !file_transfers() || !pipe_resizing() ||
       !record_lock_regression() || !inotify_shared_watch() || !integration_notify_suite() || !fd_limit_regression() ||
       !eventfd_counter() || !epoll_watch_lifetime() || !epoll_ready_queue() || !integration_fifo_suite() ||
