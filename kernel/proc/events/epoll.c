@@ -29,7 +29,7 @@ struct epoll_watch {
   bool queued, disabled;
 };
 
-static struct epoll_source sampled_signals;
+static struct epoll_source sampled_signals, sampled_kmsg;
 static struct object_pool watches;
 static struct epoll_source console_input, sampled_ptys;
 static unsigned network_watches;
@@ -115,6 +115,7 @@ void cell_epoll_sample_terminals(void) {
   cell_epoll_console_activity(0);
   cell_epoll_source_changed(&sampled_ptys);
   cell_epoll_source_changed(&sampled_signals);
+  cell_epoll_source_changed(&sampled_kmsg);
 }
 
 static void subscribe(struct epoll_watch *w, unsigned i, struct epoll_source *source, unsigned events) {
@@ -150,6 +151,8 @@ static void attach_sources(struct epoll_watch *w) {
     subscribe(w, 0, &sampled_signals, CELL_POLLIN);
   } else if (target->type == OPEN_PTY) {
     subscribe(w, 0, &sampled_ptys, 0);
+  } else if (target->type == OPEN_VFS && target->node.device == RAMFS_DEV_KMSG_STREAM) {
+    subscribe(w, 0, &sampled_kmsg, CELL_POLLIN);
   } else if (target->type == OPEN_STDIN || target->type == OPEN_VFS) {
     subscribe(w, 0, &console_input, CELL_POLLIN);
   }
@@ -216,7 +219,8 @@ int cell_fd_epoll_ctl(int epfd, int op, int fd, uint32_t mask, uint64_t data) {
   struct open_file *ep = cell_fd_file(epfd), *target = cell_fd_file(fd);
   if (!ep || !target) { return -9; }
   if (ep->type != OPEN_EPOLL || ep == target || (op != ADD && op != DEL && op != MOD)) { return -22; }
-  if (target->type == OPEN_VFS && target->node.device != RAMFS_DEV_TTY && target->node.device != RAMFS_DEV_CONSOLE) {
+  if (target->type == OPEN_VFS && target->node.device != RAMFS_DEV_KMSG_STREAM &&
+      target->node.device != RAMFS_DEV_TTY && target->node.device != RAMFS_DEV_CONSOLE) {
     return -1;
   }
   struct epoll_watch *w = target->epoll_observers;

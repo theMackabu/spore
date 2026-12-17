@@ -24,6 +24,7 @@ struct resource_usage {
 struct resource_usage cell_process_usage(const struct domain *domain);
 void cell_merge_usage(struct resource_usage *total, const struct resource_usage *usage);
 uint64_t cell_uptime_ticks(void);
+uint64_t cell_uptime_us(void);
 uint64_t cell_cpu_busy_ticks(uint32_t cpu);
 uint64_t cell_cpu_idle_ticks(uint32_t cpu);
 void cell_loadavg_scaled(uint64_t out[3]);

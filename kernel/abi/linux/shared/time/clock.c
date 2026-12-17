@@ -101,6 +101,12 @@ struct timespec64 syscall_wall_time(bool realtime) {
   return (struct timespec64){.tv_sec = epoch + cnt / freq, .tv_nsec = (cnt % freq) * 1000000000ULL / freq};
 }
 
+uint64_t cell_uptime_us(void) {
+  if (!realtime_freq) { return 0; } // Early boot messages precede clock initialization.
+  struct timespec64 ts = syscall_wall_time(false);
+  return ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
 uint64_t cell_uptime_ticks(void) {
   struct timespec64 ts = syscall_wall_time(false);
   return ts.tv_sec * 100 + ts.tv_nsec / 10000000;

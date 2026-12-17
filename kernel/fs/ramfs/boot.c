@@ -117,7 +117,7 @@ static bool populate_dev(struct ramfs *fs, int dev) {
     {"full", RAMFS_DEV_FULL, CHAR_DEVICE},       {"random", RAMFS_DEV_RANDOM, CHAR_DEVICE},
     {"urandom", RAMFS_DEV_URANDOM, CHAR_DEVICE}, {"console", RAMFS_DEV_CONSOLE, CHAR_DEVICE},
     {"tty", RAMFS_DEV_TTY, CHAR_DEVICE},         {"ttyS0", RAMFS_DEV_TTY, CHAR_DEVICE},
-    {"ptmx", RAMFS_DEV_PTMX, CHAR_DEVICE},
+    {"ptmx", RAMFS_DEV_PTMX, CHAR_DEVICE},       {"kmsg", RAMFS_DEV_KMSG_STREAM, 0020644},
   };
   for (size_t i = 0; i < sizeof(devices) / sizeof(*devices); ++i) {
     if (!add_device(fs, dev, devices[i].name, devices[i].device, devices[i].mode)) { return false; }

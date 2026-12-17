@@ -285,9 +285,39 @@ static int pidfds(void) {
   return ok;
 }
 
+static int kernel_log(void) {
+  char a[4096], b[4096];
+  int reader = open("/dev/kmsg", O_RDONLY | O_NONBLOCK);
+  int other = open("/dev/kmsg", O_RDONLY | O_NONBLOCK);
+  int writer = open("/dev/kmsg", O_WRONLY);
+  struct stat st;
+  struct pollfd p = {.fd = reader, .events = POLLIN};
+  int ok =
+    reader >= 0 && other >= 0 && writer >= 0 && !fstat(reader, &st) && S_ISCHR(st.st_mode) && st.st_rdev == 0x10b;
+  ssize_t n = read(reader, a, sizeof(a));
+  ok = ok && n > 0 && read(other, b, sizeof(b)) == n && !memcmp(a, b, n) && a[n - 1] == '\n';
+  ok = ok && lseek(reader, 0, SEEK_END) == 0 && read(reader, a, sizeof(a)) == -1 && errno == EAGAIN && !poll(&p, 1, 0);
+  static const char message[] = "<5>spore kmsg test\n";
+  ok = ok && write(writer, message, sizeof(message) - 1) == sizeof(message) - 1 && poll(&p, 1, 1000) == 1 &&
+       p.revents == POLLIN;
+  n = read(reader, a, sizeof(a) - 1);
+  if (n > 0) { a[n] = 0; }
+  ok = ok && n > 0 && !strncmp(a, "13,", 3) && strstr(a, ",-;spore kmsg test\n") && !poll(&p, 1, 0);
+  close(reader);
+  close(other);
+  close(writer);
+  // PID tests just forked and reaped children. Their ordinary exits should
+  // leave the initial boot messages intact.
+  n = syscall(SYS_syslog, 3, b, sizeof(b) - 1);
+  if (n > 0) { b[n] = 0; }
+  ok = ok && n > 0 && strstr(b, "spore kmsg test") && !strstr(b, "[kernel] exit") && !strstr(b, "[kernel] execve ");
+  printf("[spore] kernel log records and cursors: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return pidfds() && a && b && c && d;
+  return pidfds() && kernel_log() && a && b && c && d;
 }

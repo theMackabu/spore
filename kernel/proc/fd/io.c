@@ -38,6 +38,8 @@ static int64_t write_device(struct open_file *file, struct domain *domain, uint6
                             uint64_t len) {
   if (len == 0) { return 0; }
   switch (file->node.device) {
+  case RAMFS_DEV_KMSG_STREAM:
+    return cell_kmsg_write(domain, buf, len);
   case RAMFS_DEV_PROC_PID_OOM_ADJ: {
     struct domain *target = cell_find_domain(file->node.proc.pid);
     if (!target || !pidns_self_view(target->id)) { return -3; }
@@ -105,6 +107,8 @@ static int64_t read_device(struct open_file *file, struct domain *domain, uint64
                            struct trap_frame *frame) {
   if (len == 0) { return 0; }
   switch (file->node.device) {
+  case RAMFS_DEV_KMSG_STREAM:
+    return cell_kmsg_read(domain, file, buf, len, frame);
   case RAMFS_DEV_NULL:
     return 0;
   case RAMFS_DEV_ZERO:
@@ -248,7 +252,8 @@ int64_t cell_fd_positioned_io(int fd, uint64_t buf, uint64_t len, int64_t positi
       !(write ? linux_open_writable(file->flags) : linux_open_readable(file->flags))) {
     return -9;
   }
-  if (file->type != OPEN_VFS || file->node.device == RAMFS_DEV_CONSOLE || file->node.device == RAMFS_DEV_TTY) {
+  if (file->type != OPEN_VFS || file->node.device == RAMFS_DEV_KMSG_STREAM || file->node.device == RAMFS_DEV_CONSOLE ||
+      file->node.device == RAMFS_DEV_TTY) {
     return -29;
   }
   return cell_file_regular_io(domain, file, buf, len, (uint64_t)position, write);

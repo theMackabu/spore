@@ -8,38 +8,22 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-static char kernel_log[KLOG_CAPACITY];
-static uint64_t kernel_log_head;
-static uint64_t kernel_log_len;
 static bool kernel_log_handoff;
+static char pending[KLOG_LINE_MAX];
+static unsigned pending_len;
 
 void klog_handoff(void) {
   kernel_log_handoff = true;
 }
 
 static void klog_store(char c) {
-  kernel_log[kernel_log_head] = c;
-  kernel_log_head = (kernel_log_head + 1u) % sizeof(kernel_log);
-  if (kernel_log_len < sizeof(kernel_log)) { ++kernel_log_len; }
-}
-
-uint64_t klog_size(void) {
-  return kernel_log_len;
-}
-
-void klog_clear(void) {
-  kernel_log_len = 0;
-}
-
-uint64_t klog_read(char *dst, uint64_t cap, uint64_t offset) {
-  if (offset >= kernel_log_len) { return 0; }
-  uint64_t n = kernel_log_len - offset;
-  if (n > cap) { n = cap; }
-  uint64_t start = kernel_log_head + sizeof(kernel_log) - kernel_log_len + offset;
-  for (uint64_t i = 0; i < n; ++i) {
-    dst[i] = kernel_log[(start + i) % sizeof(kernel_log)];
+  if (c != '\n' && pending_len < sizeof(pending)) {
+    pending[pending_len++] = c;
+    return;
   }
-  return n;
+  klog_append(6, pending, pending_len);
+  pending_len = 0;
+  if (c != '\n') { pending[pending_len++] = c; }
 }
 
 void kputc(char c) {

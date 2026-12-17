@@ -5,6 +5,7 @@
 #include "proc/signalfd.h"
 
 #include "fs/notify.h"
+#include "lib/kprintf.h"
 #include "lib/kstr.h"
 #include "lib/mem.h"
 #include "mm/pool.h"
@@ -133,6 +134,24 @@ int64_t cell_fd_lseek(int fd, int64_t off, int whence) {
   if (file->type != OPEN_VFS || file->node.device == RAMFS_DEV_TTY || file->node.device == RAMFS_DEV_CONSOLE) {
     return -29;
   }
+  if (file->node.device == RAMFS_DEV_KMSG_STREAM) {
+    if (off) { return -29; }
+    switch (whence) {
+    case 0:
+      file->offset = klog_first();
+      break;
+    case 2:
+      file->offset = klog_next();
+      break;
+    case 3:
+      file->offset = klog_after_clear();
+      break;
+    default:
+      return -EINVAL;
+    }
+    cell_epoll_file_changed(file);
+    return 0;
+  }
   int64_t base = 0;
   switch (whence) {
   case 0:
@@ -195,6 +214,7 @@ int cell_fd_open_node(const struct vfs_node *node, uint32_t flags, const char *p
   }
   file->type = OPEN_VFS;
   file->node = *node;
+  if (node->device == RAMFS_DEV_KMSG_STREAM) { file->offset = klog_first(); }
   if (!path_only && (node->mode & CELL_S_IFMT) == CELL_S_IFIFO) {
     bool read = linux_open_readable(flags), write = linux_open_writable(flags);
     if (!read && !write) {

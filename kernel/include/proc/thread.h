@@ -40,6 +40,7 @@ enum wait_reason {
   WAIT_SIGNALFD,
   WAIT_SIGWAIT,
   WAIT_URING,
+  WAIT_KMSG,
   WAIT_REASON_COUNT,
 };
 

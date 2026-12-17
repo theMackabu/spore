@@ -88,6 +88,8 @@ static uint64_t ramfs_mount_dev_id(const struct ramfs_node *node) {
 
 static uint64_t ramfs_device_rdev(const struct ramfs_node *node) {
   switch (node->device) {
+  case RAMFS_DEV_KMSG_STREAM:
+    return make_rdev(1, 11);
   case RAMFS_DEV_NULL:
     return make_rdev(1, 3);
   case RAMFS_DEV_ZERO:

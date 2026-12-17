@@ -1,8 +1,10 @@
 #include "proc/poll.h"
 #include "abi/linux/shared/layout.h"
 #include "fs/notify.h"
+#include "lib/kprintf.h"
 #include "net/net.h"
 #include "poll_internal.h"
+#include "proc/io.h"
 #include "proc/signal.h"
 #include "proc/signalfd.h"
 
@@ -24,6 +26,10 @@ static bool poll_waking;
 
 int cell_thread_poll_events(struct thread *thread, struct open_file *file, int events) {
   if (!file) { return CELL_POLLNVAL; }
+  if (file->type == OPEN_VFS && file->node.device == RAMFS_DEV_KMSG_STREAM) {
+    int ready = file->offset < klog_next() ? events & (CELL_POLLIN | CELL_POLLRDNORM) : 0;
+    return file->offset < klog_first() ? ready | CELL_POLLERR : ready;
+  }
   if (file->type == OPEN_PIDFD) {
     if (!file->pidfd.exited) { return 0; }
     return (events & (CELL_POLLIN | CELL_POLLRDNORM)) | (file->pidfd.id ? 0 : CELL_POLLHUP);
@@ -143,6 +149,7 @@ static int64_t poll_wait_check(struct thread *thread, bool commit) {
 static void wake_poll_waiters(void) {
   if (poll_waking) { return; }
   poll_waking = true;
+  if (cell_has_waiters(WAIT_KMSG)) { cell_kmsg_wake(); }
   uring_service_events();
   cell_epoll_sample_terminals();
   size_t cursor = 0;

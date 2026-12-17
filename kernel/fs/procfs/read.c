@@ -116,6 +116,10 @@ static const char *wait_reason_text(enum wait_reason reason) {
     return "signalfd";
   case WAIT_EVENTFD:
     return "eventfd";
+  case WAIT_KMSG:
+    return "kmsg";
+  case WAIT_URING:
+    return "io_uring";
   case WAIT_FLOCK:
     return "flock";
   default:
