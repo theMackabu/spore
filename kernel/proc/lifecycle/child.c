@@ -310,3 +310,10 @@ int cell_waitid(int which, int id, uint64_t info, unsigned options, uint64_t usa
   if (nonblock) { return -11; }
   return cell_block_current(frame, w);
 }
+
+bool cell_trace_permitted(const struct domain *parent, const struct domain *child) {
+  return parent && !parent->zombie && !child->nondumpable && parent->user_ns == child->user_ns &&
+         parent->euid == child->uid && parent->euid == child->euid && parent->euid == child->saved_uid &&
+         parent->egid == child->gid && parent->egid == child->egid && parent->egid == child->saved_gid &&
+         parent->caps == child->caps && parent->filter == child->filter;
+}

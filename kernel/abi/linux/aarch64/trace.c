@@ -49,13 +49,6 @@ enum {
 enum stop_kind { RUNNING, ENTRY, EXIT, SIGNAL, EXEC, TERMINATING, BREAKPOINT, STEP, CREATED };
 constexpr uint64_t PSTATE_SS = 1ull << 21;
 
-static bool permitted(const struct domain *parent, const struct domain *child) {
-  return parent && !parent->zombie && !child->nondumpable && parent->user_ns == child->user_ns &&
-         parent->euid == child->uid && parent->euid == child->euid && parent->euid == child->saved_uid &&
-         parent->egid == child->gid && parent->egid == child->egid && parent->egid == child->saved_gid &&
-         parent->caps == child->caps && parent->filter == child->filter;
-}
-
 static void report(struct thread *t, enum stop_kind kind) {
   struct trace_state *tr = &t->trace;
   unsigned sig = kind == SIGNAL ? SIGSTOP : SIGTRAP;
@@ -87,7 +80,7 @@ int trace_spawn(struct thread *child, struct trap_frame *frame, enum trace_creat
   struct thread *t = cell_current_thread_internal();
   if (!(t->trace.options & (1u << event))) { return 0; }
   struct domain *tracer = cell_find_domain(t->trace.parent);
-  if (!permitted(tracer, child->domain)) { return 0; }
+  if (!cell_trace_permitted(tracer, child->domain)) { return 0; }
   if (!cell_trace_link(tracer, child)) { return -EAGAIN; }
   child->trace.options = t->trace.options;
   t->trace.event = event;
@@ -132,7 +125,7 @@ static bool trace_exit_event(struct thread *t, const struct trap_frame *f) {
 }
 
 bool trace_enter(struct thread *t, struct trap_frame *f) {
-  if (!permitted(cell_find_domain(t->trace.parent), t->domain)) {
+  if (!cell_trace_permitted(cell_find_domain(t->trace.parent), t->domain)) {
     trace_forget(t);
     return false;
   }
@@ -239,7 +232,7 @@ int64_t trace_request(uint64_t request, int pid, uint64_t addr, uint64_t data) {
   if (request == TRACEME) {
     const struct thread *parent = cell_find_thread(d->parent_id);
     if (!parent || parent->trace.parent || d->tracees || self->trace.parent || self->tid != d->id || d->refcount != 1 ||
-        d->mm->refcount != 1 || !permitted(cell_find_domain(d->parent_id), d)) {
+        d->mm->refcount != 1 || !cell_trace_permitted(cell_find_domain(d->parent_id), d)) {
       return -EPERM;
     }
     return cell_trace_link(parent->domain, self) ? 0 : -EAGAIN;
@@ -252,7 +245,7 @@ int64_t trace_request(uint64_t request, int pid, uint64_t addr, uint64_t data) {
 #endif
   if (request == CONT || request == SYSCALL || request == DETACH || request == SINGLESTEP) {
     if (data && data != SIGSTOP && data != SIGTRAP) { return -EINVAL; }
-    if (request == DETACH || !permitted(d, t->domain)) {
+    if (request == DETACH || !cell_trace_permitted(d, t->domain)) {
       trace_forget(t);
       return 0;
     }
@@ -285,7 +278,7 @@ int64_t trace_request(uint64_t request, int pid, uint64_t addr, uint64_t data) {
     smp_notify();
     return 0;
   }
-  if (!permitted(d, t->domain)) { return -EPERM; }
+  if (!cell_trace_permitted(d, t->domain)) { return -EPERM; }
   switch (request) {
   case OLDSETOPTIONS:
     // The legacy interface only sets syscall-stop marking.

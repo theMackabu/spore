@@ -373,6 +373,30 @@ static int pidfds(void) {
   return ok;
 }
 
+static int process_vectors(void) {
+  char source[] = "abcdefgh", dest[8] = {0};
+  struct iovec local[] = {{dest, 3}, {dest + 3, 5}}, remote[] = {{source + 4, 4}, {source, 4}};
+  int ok = process_vm_readv(getpid(), local, 2, remote, 2, 0) == 8 && !memcmp(dest, "efghabcd", 8);
+  if (!ok) printf("readv split failed errno=%d dest=%.8s\n", errno, dest);
+  remote[1].iov_base = NULL;
+  ok = ok && process_vm_readv(getpid(), local, 2, remote, 2, 0) == 4 &&
+       process_vm_readv(getpid(), local, 2, remote, 2, 1) == -1 && errno == EINVAL;
+  if (!ok) printf("readv partial failed errno=%d\n", errno);
+  pid_t child = fork();
+  if (!child) {
+    pause();
+    _exit(0);
+  }
+  int status;
+  if (child > 0) {
+    ok = ok && process_vm_readv(child, local, 2, remote, 1, 0) == -1 && errno == EPERM;
+    kill(child, SIGKILL);
+    waitpid(child, &status, 0);
+  } else ok = 0;
+  printf("[spore] process vector reads and trace consent: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static int kernel_log(void) {
   char a[4096], b[4096];
   int reader = open("/dev/kmsg", O_RDONLY | O_NONBLOCK);
@@ -407,5 +431,5 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return pidfds() && kernel_log() && a && b && c && d;
+  return process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }

@@ -27,3 +27,4 @@ bool trace_enter(struct thread *t, struct trap_frame *frame);
 void trace_leave(struct thread *t, struct trap_frame *frame, bool stop, bool exec);
 void trace_after_wait(struct thread *t);
 void trace_forget(struct thread *t);
+bool cell_trace_permitted(const struct domain *parent, const struct domain *child);
