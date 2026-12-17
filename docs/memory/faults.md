@@ -15,3 +15,14 @@ The default locked-memory limit is 8 MiB. `mlock` faults in the selected
 pages, while `mlock2` with `MLOCK_ONFAULT` tracks the range for later
 access. `VmLck` in process status reports the locked size. Locked ranges
 reject discard requests and a forked child begins without locks.
+
+## User-managed faults
+
+A `userfaultfd` can register missing pages of private, unlocked anonymous
+mappings. Poll or read the descriptor from a second thread, then resolve the
+page with `UFFDIO_COPY` or `UFFDIO_ZEROPAGE`. Both operations support deferred
+wakeups with `UFFDIO_WAKE`. Closing the last descriptor drops the registrations.
+Registration applies to user-mode faults in the creating address space.
+Kernel copies into missing registered pages fail with `EFAULT`.
+Write protection, minor faults, file-backed ranges and fork events are
+unsupported. [Fault descriptor](../../kernel/abi/linux/shared/mm/userfault.c)

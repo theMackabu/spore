@@ -28,12 +28,12 @@ cache's own reference. The rollup combines those counts across the process.
 ## Scope of the Linux interfaces
 
 - The socket tables and routing dumps use the caller's network namespace for
-  procfs and the socket's namespace for netlink. Link, IPv4 address and route
+  procfs and the socket's namespace for netlink. Link, IPv4 and IPv6 address and route
   dumps support the standard diagnostic commands. The socket diagnostic netlink
   interface supplies TCP, UDP, Unix and netlink socket records for `ss`. The
   `sockstat` and `snmp` entries under `/proc/net` supply summary counts.
-  IPv6 and raw socket tables
-  have headers only. [Socket tables](../../kernel/fs/procfs/net.c) · [Routing messages](../../kernel/net/socket/route.c)
+  The `tcp6` and `udp6` tables contain IPv6 sockets, including mapped peers.
+  The raw IP tables have headers only. [Socket tables](../../kernel/fs/procfs/net.c) · [Routing messages](../../kernel/net/socket/route.c)
 - The block device numbers in `/proc/partitions` and `/proc/self/mountinfo` match
   the disk entries under `/sys/dev/block`. The guest uses the virtio device capacity
   and read-only flag for `lsblk`. [Disk entries](../../kernel/fs/ramfs/boot.c)
