@@ -332,6 +332,8 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_u64(dst, cap, &len, domain->filter ? 2 : 0);
   proc_append_str(dst, cap, &len, "\nVmSize:\t");
   proc_append_u64(dst, cap, &len, mem.virtual_pages * 4);
+  proc_append_str(dst, cap, &len, " kB\nVmLck:\t");
+  proc_append_u64(dst, cap, &len, vma_locked_bytes(cell_domain_vmas_const(domain)) / 1024);
   proc_append_str(dst, cap, &len, " kB\nVmRSS:\t");
   proc_append_u64(dst, cap, &len, mem.resident_pages * 4);
   proc_append_str(dst, cap, &len, " kB\nVmSizePages:\t");
@@ -493,6 +495,7 @@ static size_t proc_limits(char *dst, size_t cap, const struct proc_task *task) {
     {"Max file size", d->fsize_soft, d->fsize_hard, "bytes"},
     {"Max data size", UINT64_MAX, UINT64_MAX, "bytes"},
     {"Max stack size", USER_STACK_SIZE, USER_STACK_SIZE, "bytes"},
+    {"Max locked memory", d->memlock_soft, d->memlock_hard, "bytes"},
     {"Max open files", d->nofile_soft, d->nofile_hard, "files"},
     {"Max address space", USER_STACK_TOP, USER_STACK_TOP, "bytes"},
   };

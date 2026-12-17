@@ -18,6 +18,7 @@ enum {
   MAP_FIXED = 0x10,
   MAP_ANONYMOUS = 0x20,
   MAP_GROWSDOWN = 0x0100,
+  MAP_LOCKED = 0x2000,
   MAP_FIXED_NOREPLACE = 0x100000,
   MS_ASYNC = 1,
   MS_INVALIDATE = 2,
@@ -67,6 +68,59 @@ static bool find_free_mmap_range(uint64_t len, uint64_t *base_out) {
   return start > USER_MMAP_BASE && vma_find_gap(vmas, USER_MMAP_BASE, USER_VA_LIMIT, len, base_out);
 }
 
+// Mapped pages are never swapped out. Prefaulting and preventing discard
+// keeps them resident without pinning the physical frames across COW.
+static int lock_pages(uint64_t start, uint64_t end, unsigned mode, bool all) {
+  struct domain *d = cell_current_domain_internal();
+  struct vma_list *list = cell_domain_vmas(d);
+  uint64_t covered = start, total = vma_locked_bytes(list);
+  size_t first = vma_first_ending_after(list, start);
+  for (size_t i = first; i < list->count; ++i) {
+    const struct vma *v = vma_at(list, i);
+    if (v->start >= end) { break; }
+    if (!all && covered < v->start) { return -ENOMEM; }
+    uint64_t lo = v->start > start ? v->start : start;
+    covered = v->end < end ? v->end : end;
+    if (!v->lock) { total += covered - lo; }
+  }
+  if (!all && covered != end) { return -ENOMEM; }
+  if (mode && total > d->memlock_soft) { return d->memlock_soft ? -ENOMEM : -EPERM; }
+  if (mode == 1) {
+    for (size_t i = first; i < list->count; ++i) {
+      const struct vma *v = vma_at(list, i);
+      if (v->start >= end) { break; }
+      if (!v->prot || v->type == VMA_RING) { continue; }
+      uint64_t lo = v->start > start ? v->start : start;
+      uint64_t hi = v->end < end ? v->end : end;
+      enum vmm_access access = v->prot & VMM_USER_READ    ? VMM_ACCESS_READ
+                               : v->prot & VMM_USER_WRITE ? VMM_ACCESS_WRITE
+                                                          : VMM_ACCESS_EXEC;
+      for (uint64_t page = lo; page < hi; page += PAGE_SIZE) {
+        if (!vmm_is_mapped(cell_current_as(), page) && !cell_handle_translation_fault(page, access)) { return -11; }
+      }
+    }
+  }
+  return vma_set_lock(list, start, end, mode) ? 0 : -ENOMEM;
+}
+
+int sys_mlock(uint64_t addr, uint64_t len, unsigned flags, bool unlock) {
+  if (flags & ~1u) { return -EINVAL; }
+  if (!len) { return 0; }
+  if (addr >= USER_VA_LIMIT || len > USER_VA_LIMIT - addr) { return -ENOMEM; }
+  return lock_pages(align_down(addr, PAGE_SIZE), align_up(addr + len, PAGE_SIZE), unlock ? 0 : (flags ? 2 : 1), false);
+}
+
+int sys_mlockall(unsigned flags, bool unlock) {
+  if (!unlock && (!(flags & 3) || (flags & ~7u))) { return -EINVAL; }
+  unsigned mode = flags & 4 ? 2 : 1;
+  struct domain *d = cell_current_domain_internal();
+  if (!unlock && !d->memlock_soft) { return -EPERM; }
+  int rc = 0;
+  if (unlock || (flags & 1)) { rc = lock_pages(0, USER_VA_LIMIT, unlock ? 0 : mode, true); }
+  if (!rc) { d->mm->future_lock = (flags & 2) ? mode : 0; }
+  return rc;
+}
+
 int64_t sys_brk(uint64_t requested) {
   struct user_address_space *as = syscall_active_as();
   if (requested < as->brk_base || requested > USER_VA_LIMIT || requested == 0) { return (int64_t)as->brk_current; }
@@ -81,6 +135,11 @@ int64_t sys_brk(uint64_t requested) {
   if (new_end > old_end) {
     if (!cell_map_add_allowed(old_end, new_end, false)) { return (int64_t)as->brk_current; }
     if (!cell_add_vma(old_end, new_end, VMM_USER_READ | VMM_USER_WRITE, 0)) { return (int64_t)as->brk_current; }
+    unsigned mode = cell_current_domain_internal()->mm->future_lock;
+    if (mode && lock_pages(old_end, new_end, mode, false)) {
+      cell_remove_vma(old_end, new_end);
+      return (int64_t)as->brk_current;
+    }
   }
   as->brk_current = requested;
   return (int64_t)requested;
@@ -146,6 +205,14 @@ int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uin
       return -(int64_t)ENOMEM;
     }
     vma_name_file(cell_domain_vmas(cell_current_domain_internal()), base, cell_fd_file(fd)->path);
+  }
+  unsigned mode = (flags & MAP_LOCKED) ? 1 : cell_current_domain_internal()->mm->future_lock;
+  if (mode) {
+    int rc = lock_pages(base, end, mode, false);
+    if (rc) {
+      cell_remove_vma(base, end);
+      return rc == -ENOMEM ? -11 : rc;
+    }
   }
   if (automatic || (!fixed && end > as->mmap_base)) { as->mmap_base = end; }
   return (int64_t)base;
@@ -242,6 +309,7 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
   struct vma old_vma;
   if (!cell_vma_lookup_range(old_addr, old_end, &old_vma)) { return -(int64_t)EFAULT; }
 
+  if (old_vma.lock && new_size > old_size) { return -11; }
   if (old_vma.type == VMA_RING && new_size > old_size) { return -EINVAL; }
   if (old_vma.type == VMA_STACK && new_size > old_size && (flags & (MREMAP_MAYMOVE | MREMAP_FIXED)) == 0) {
     return -(int64_t)ENOMEM;
@@ -307,6 +375,11 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
   if ((flags & MREMAP_FIXED) && !cell_remove_vma(new_start, new_end)) { return -ENOMEM; }
   if (cell_vma_overlaps(new_start, new_end)) { return -(int64_t)ENOMEM; }
   if (!add_mremap_vma(new_start, new_end, &old_vma, file_start, file_size)) { return -ENOMEM; }
+  if (old_vma.lock &&
+      !vma_set_lock(cell_domain_vmas(cell_current_domain_internal()), new_start, new_end, old_vma.lock)) {
+    cell_remove_vma(new_start, new_end);
+    return -ENOMEM;
+  }
   if (shared_anon && new_size > old_size && !cell_prefault_anon_vma(new_start + old_size, new_end)) {
     (void)cell_remove_vma(new_start, new_end);
     return -ENOMEM;

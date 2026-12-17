@@ -11,6 +11,7 @@ struct domain;
 
 struct process_mm {
   uint16_t refcount;
+  uint8_t future_lock;
   struct user_address_space as;
   struct vma_list vmas;
 };

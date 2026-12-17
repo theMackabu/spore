@@ -124,6 +124,7 @@ int cell_discard_vma_pages(uint64_t start, uint64_t end, bool lazy_free) {
     const struct vma *vma = vma_at(vmas, i);
     if (!vma || vma->start > start) { return -ENOMEM; }
     bool shared = (vma->flags & MAP_SHARED) != 0;
+    if (vma->lock) { return -EINVAL; }
     if (lazy_free && (shared || vma->type == VMA_FILE)) { return -EINVAL; }
     uint64_t next = end < vma->end ? end : vma->end;
     if (!shared || vma->type == VMA_FILE) {

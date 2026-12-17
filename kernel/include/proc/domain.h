@@ -62,6 +62,7 @@ struct domain {
   uint64_t io_calls[2], io_chars[2], io_bytes[2];
   uint32_t nofile_soft, nofile_hard;
   uint64_t fsize_soft, fsize_hard;
+  uint64_t memlock_soft, memlock_hard;
   char name[32];
   char exec_path[CELL_PATH_MAX];
   char argv0[64];

@@ -261,6 +261,11 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_KCMP] = &&l_kcmp,
     [SYS_PERSONALITY] = &&l_personality,
     [SYS_SETNS] = &&l_setns,
+    [SYS_MLOCK] = &&l_mlock,
+    [SYS_MUNLOCK] = &&l_munlock,
+    [SYS_MLOCK2] = &&l_mlock2,
+    [SYS_MLOCKALL] = &&l_mlockall,
+    [SYS_MUNLOCKALL] = &&l_munlockall,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -749,6 +754,16 @@ l_personality:
   return sys_personality((uint32_t)a0);
 l_setns:
   return cell_setns((int)a0, (unsigned)a1);
+l_mlock:
+  return sys_mlock(a0, a1, 0, false);
+l_munlock:
+  return sys_mlock(a0, a1, 0, true);
+l_mlock2:
+  return sys_mlock(a0, a1, a2, false);
+l_mlockall:
+  return sys_mlockall(a0, false);
+l_munlockall:
+  return sys_mlockall(0, true);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

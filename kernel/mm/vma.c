@@ -10,7 +10,8 @@
 constexpr size_t VMAS_PER_CHUNK = PAGE_SIZE / sizeof(struct vma);
 
 static bool compatible(const struct vma *a, const struct vma *b) {
-  if (a->prot != b->prot || a->flags != b->flags || a->type != b->type || a->shared_may_write != b->shared_may_write) {
+  if (a->lock != b->lock || a->prot != b->prot || a->flags != b->flags || a->type != b->type ||
+      a->shared_may_write != b->shared_may_write) {
     return false;
   }
   if (a->type != VMA_FILE) { return a->type != VMA_RING; }
@@ -274,7 +275,7 @@ static void merge_mappings(struct vma_list *list, size_t first, size_t end) {
   trim_chunks(list);
 }
 
-bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot) {
+static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, int lock) {
   if (start >= end) { return false; }
   size_t first = vma_first_ending_after(list, start);
   size_t last = first;
@@ -283,7 +284,7 @@ bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t p
   while (last < list->count) {
     const struct vma *vma = slot_at(list, last);
     if (vma->start >= end) { break; }
-    if (vma->prot == prot) {
+    if (lock >= 0 ? vma->lock == lock : vma->prot == prot) {
       ++last;
       continue;
     }
@@ -300,7 +301,7 @@ bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t p
   while (i < list->count) {
     struct vma old = *slot_at(list, i);
     if (old.start >= end) { break; }
-    if (old.end <= start || old.prot == prot) {
+    if (old.end <= start || (lock >= 0 ? old.lock == lock : old.prot == prot)) {
       ++i;
       continue;
     }
@@ -312,12 +313,20 @@ bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t p
       struct vma part = old;
       part.start = mid_start;
       part.end = mid_end;
-      part.prot = prot;
+      if (lock >= 0) {
+        part.lock = lock;
+      } else {
+        part.prot = prot;
+      }
       middle = i + 1;
       insert_slot(list, middle, &part);
     } else {
       slot_at(list, i)->end = mid_end;
-      slot_at(list, i)->prot = prot;
+      if (lock >= 0) {
+        slot_at(list, i)->lock = lock;
+      } else {
+        slot_at(list, i)->prot = prot;
+      }
     }
     if (mid_end < old.end) {
       struct vma part = old;
@@ -358,11 +367,30 @@ bool vma_grow_down(struct vma_list *list, uint64_t page, uint32_t required_flags
   return true;
 }
 
+bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot) {
+  return change_range(list, start, end, prot, -1);
+}
+
+bool vma_set_lock(struct vma_list *list, uint64_t start, uint64_t end, uint8_t mode) {
+  return change_range(list, start, end, 0, mode);
+}
+
+uint64_t vma_locked_bytes(const struct vma_list *list) {
+  uint64_t result = 0;
+  for (size_t i = 0; i < vma_count(list); ++i) {
+    const struct vma *v = slot_at(list, i);
+    if (v->lock) { result += v->end - v->start; }
+  }
+  return result;
+}
+
 bool vma_clone(struct vma_list *dst, const struct vma_list *src) {
   vma_list_init(dst);
   if (!reserve_slots(dst, src->count)) { return false; }
   for (size_t i = 0; i < src->count; ++i) {
-    if (!insert_slot(dst, i, slot_at(src, i))) {
+    struct vma copy = *slot_at(src, i);
+    copy.lock = 0;
+    if (!insert_slot(dst, i, &copy)) {
       vma_list_destroy(dst);
       return false;
     }
