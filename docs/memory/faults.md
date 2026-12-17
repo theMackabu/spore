@@ -10,3 +10,8 @@ page, it resolves the write for that process. An access it cannot resolve raises
 [Process fault handling](../../kernel/proc/memory/fault.c) · [Exception dispatch](../../kernel/arch/aarch64/exceptions.c)
 
 [Shared file writeback](../files/cache.md) · [Linux mapping calls](../../kernel/abi/linux/shared/mm/mmap.c) · [Physical pages](pages.md)
+
+The default locked-memory limit is 8 MiB. `mlock` faults in the selected
+pages, while `mlock2` with `MLOCK_ONFAULT` tracks the range for later
+access. `VmLck` in process status reports the locked size. Locked ranges
+reject discard requests and a forked child begins without locks.

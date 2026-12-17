@@ -22,3 +22,18 @@ wait record. A wake returns the matching index. A timeout or interruption
 removes the entire vector.
 
 [CPU startup](../kernel/cpus.md) · [I/O readiness](events.md) · [Process lifecycle](lifecycle.md)
+
+## Runtime and profiling interfaces
+
+Threads can register a 32-byte restartable sequence area. Spore updates
+the CPU fields and checks the abort signature before redirecting an
+interrupted critical section. [Restart handling](../../kernel/proc/sched/rseq.c)
+
+`perf_event_open` provides per-thread software counters for task and CPU
+time, faults and switches. Read the descriptor or use the enable, disable
+and reset ioctls. Hardware events, sampling and groups are unsupported.
+`process_vm_readv` accepts the caller's own memory or an existing
+consenting tracee under Spore's tracing checks. The `bpf` interface supports
+array and hash data maps, including iteration and freezing. Program loading
+and attachment are unsupported. Each map can allocate up to 1 MiB, with a
+16 MiB total limit.

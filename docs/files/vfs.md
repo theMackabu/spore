@@ -13,3 +13,12 @@ same read or stat call can reach a different backend depending on the boot profi
 
 [Procfs](procfs.md) builds live process entries during lookup. The VFS also maintains
 [path and page caches](cache.md) and reports [filesystem changes](notify.md) to watchers.
+
+## Allocation and metadata
+
+On ext2 and tmpfs, `fallocate` reserves blocks, optionally keeping the old
+length. Punching a hole with `KEEP_SIZE` releases complete blocks and zeros
+the requested parts of boundary blocks. Shared mappings see the change.
+The `user.*` extended attributes of a regular file or directory share one
+block. Names and binary values follow the inode across renames, links and
+open descriptors. [Attribute layout](../../kernel/fs/vfs/xattr.c)

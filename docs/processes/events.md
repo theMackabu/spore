@@ -19,3 +19,24 @@ by descriptor aliases. The scheduler checks sleeping tasks on 10 ms ticks.
 [Timers](../../kernel/abi/linux/shared/time/timer.c)
 
 [File descriptors](descriptors.md) · [Filesystem notifications](../files/notify.md) · [Thread waits](threads.md)
+
+## Interprocess communication
+
+IPC keys and queue names belong to an IPC namespace. `setns` accepts a
+namespace descriptor or a pidfd and validates ownership before switching.
+Each guest can have up to 1,024 named queues and System V objects combined.
+
+* System V shared memory uses anonymous tmpfs files. Removing an ID drops
+  its lookup entry immediately. Existing mappings retain the pages through
+  fork until detach, unmap or exit.
+* A semaphore set holds up to 256 counters. `semop` and `semtimedop`
+  apply up to 500 operations together, including wait-for-zero and
+  process exit adjustments with `SEM_UNDO`.
+* System V messages hold up to 8 KiB each and 16 KiB per queue. Receivers
+  select by type or arrival order.
+* POSIX queues hold up to ten 8 KiB messages in descending priority order,
+  preserving arrival order within each priority. They support timed waits,
+  poll, epoll and one-shot signal notification. Unlink removes the name
+  while existing descriptors continue to work.
+
+[IPC regression tests](../../userland/tests/integration/ipc.c)
