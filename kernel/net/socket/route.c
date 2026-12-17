@@ -261,7 +261,13 @@ static void diag_inet(struct dump *d, const struct diag_dump *q, const struct op
                                               : 0,
                               .uid = userns_visible(cell_current_domain_internal()->user_ns, false, f->socket_uid),
                               .inode = f->file_id};
+  size_t start = d->used;
   message(d, SOCK_DIAG_BY_FAMILY, &msg, sizeof(msg));
+  constexpr int INET_DIAG_INFO = 2;
+  if (tcp && (q->show & (1u << (INET_DIAG_INFO - 1)))) {
+    struct linux_tcp_info info = tcp_linux_info(f);
+    attribute(d, start, INET_DIAG_INFO, &info, sizeof(info));
+  }
 }
 
 static void diag_unix(struct dump *d, const struct diag_dump *q, const struct open_file *f) {
@@ -297,6 +303,8 @@ static void diag_unix(struct dump *d, const struct diag_dump *q, const struct op
 int route_diag_next(struct open_file *file) {
   struct diag_dump *q = &file->diag;
   struct dump d = {.request.seq = q->seq, .port = file->route_pid};
+  static_assert(FD_PATH_MAX + 96 >= sizeof(struct nl_header) * 2 + sizeof(struct inet_diag_msg) + sizeof(struct attr) +
+                                      sizeof(struct linux_tcp_info) + sizeof(int32_t));
   uint64_t before = 0;
   for (const struct open_file *f = socket_first(); f; f = f->proc_next) {
     if (f->net_ns != file->net_ns || f->file_id >= q->before) { continue; }
@@ -356,6 +364,7 @@ int64_t route_send(struct open_file *file, const void *data, size_t len) {
     file->diag = (struct diag_dump){.before = UINT64_MAX, .seq = h.seq, .family = body[0], .protocol = body[1]};
     kmemcpy(&file->diag.states, body + 4, 4);
     if (body[0] == AF_UNIX) { kmemcpy(&file->diag.show, body + 12, 4); }
+    if (body[0] == AF_INET) { file->diag.show = body[2]; }
     int result = route_diag_next(file);
     if (result) { return result; }
     cell_socket_wake_file(file);

@@ -7,6 +7,7 @@
 #include <linux/rtnetlink.h>
 #include <linux/sock_diag.h>
 #include <linux/sockios.h>
+#include <netinet/tcp.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -268,6 +269,14 @@ static int sockets(void) {
   snprintf(expected, sizeof(expected), " %lu\n", (unsigned long)b.st_ino);
   ok = ok && !listen(tcp, 2) && tcp_diagnostics(b.st_ino) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 &&
        strstr(buf, expected);
+  struct tcp_info info = {0};
+  socklen_t size = sizeof(info);
+  ok = ok && !getsockopt(alias, IPPROTO_TCP, TCP_INFO, &info, &size) && size >= 104 && info.tcpi_state == TCP_LISTEN &&
+       info.tcpi_sacked == 2;
+  unsigned char prefix[2] = {0, 77};
+  size = 1;
+  ok = ok && !getsockopt(tcp, IPPROTO_TCP, TCP_INFO, prefix, &size) && size == 1 && prefix[0] == TCP_LISTEN &&
+       prefix[1] == 77;
   close(alias);
   close(tcp);
   close(route);

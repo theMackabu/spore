@@ -101,6 +101,28 @@ unsigned tcp_linux_state(const struct open_file *file) {
   }
 }
 
+struct linux_tcp_info tcp_linux_info(const struct open_file *file) {
+  unsigned mss = file->tcp_remote_mss;
+  if (!mss || mss > CELL_TCP_TX_CAP) { mss = CELL_TCP_TX_CAP; }
+  uint32_t used = tcp_rx_available(file), cap = socket_effective_buffer(file, true);
+  uint8_t scales = (file->tcp_remote_window_scale & 15) | (file->tcp_local_window_scale << 4);
+  return (struct linux_tcp_info){.state = tcp_linux_state(file),
+                                 .retransmits = file->tcp_syn_retries,
+                                 .probes = file->tcp_keepalive_probes,
+                                 .scales = scales,
+                                 .options = scales ? 4 : 0,
+                                 .rto = file->tcp_rto_ticks * 10000,
+                                 .snd_mss = mss,
+                                 .rcv_mss = CELL_TCP_TX_CAP,
+                                 .advmss = CELL_TCP_TX_CAP,
+                                 .unacked =
+                                   file->tcp_state == TCP_LISTEN ? file->tcp_pending_count : file->tcp_tx_count,
+                                 .sacked = file->tcp_state == TCP_LISTEN ? file->tcp_listen_backlog : 0,
+                                 .rtt = file->tcp_srtt_ticks_x8 * 1250,
+                                 .rttvar = file->tcp_rttvar_ticks_x4 * 2500,
+                                 .rcv_space = cap > used ? cap - used : 0};
+}
+
 static struct open_file *alloc_socket(uint8_t proto) {
   struct open_file *file = cell_alloc_open_file();
   if (!file) { return NULL; }

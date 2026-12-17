@@ -27,6 +27,17 @@ void socket_register(struct open_file *file, uint32_t uid);
 void socket_unregister(struct open_file *file);
 const struct open_file *socket_first(void);
 uint32_t tcp_rx_available(const struct open_file *file);
+// Linux tcp_info prefix through tcpi_total_retrans. Later fields are
+// omitted so readers can use the returned length to detect support.
+struct linux_tcp_info {
+  uint8_t state, ca_state, retransmits, probes, backoff, options, scales, flags;
+  uint32_t rto, ato, snd_mss, rcv_mss, unacked, sacked, lost, retrans, fackets;
+  uint32_t last_data_sent, last_ack_sent, last_data_recv, last_ack_recv;
+  uint32_t pmtu, rcv_ssthresh, rtt, rttvar, snd_ssthresh, snd_cwnd, advmss;
+  uint32_t reordering, rcv_rtt, rcv_space, total_retrans;
+};
+static_assert(sizeof(struct linux_tcp_info) == 104);
+struct linux_tcp_info tcp_linux_info(const struct open_file *file);
 unsigned tcp_linux_state(const struct open_file *file);
 int cell_socket_poll_events(const struct open_file *file, int events);
 int64_t cell_socket_tcp_write_from_domain(struct domain *domain, struct open_file *file, uint64_t buf, uint64_t len);

@@ -33,6 +33,21 @@ int64_t sys_getsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
   uint32_t optlen = 0;
   if (!vmm_copy_from_user(syscall_active_as(), &optlen, optlen_addr, sizeof(optlen))) { return -(int64_t)EFAULT; }
 
+  constexpr int TCP_INFO = 11;
+  if (level == IPPROTO_TCP && optname == TCP_INFO) {
+    const struct open_file *file = cell_fd_file(fd);
+    if (!file) { return -EBADF; }
+    if (file->type != OPEN_SOCKET || file->socket_proto != IPPROTO_TCP) { return -ENOPROTOOPT; }
+    struct linux_tcp_info info = tcp_linux_info(file);
+    if ((int32_t)optlen < 0) { return -EINVAL; }
+    if (optlen > sizeof(info)) { optlen = sizeof(info); }
+    if (!syscall_user_writable(optval, optlen) || !vmm_copy_to_user(syscall_active_as(), optval, &info, optlen) ||
+        !vmm_copy_to_user(syscall_active_as(), optlen_addr, &optlen, sizeof(optlen))) {
+      return -EFAULT;
+    }
+    return 0;
+  }
+
   if (level == SOL_SOCKET && optname == SO_PEERCRED) {
     if (optlen < sizeof(struct ucred64) || !syscall_user_writable(optval, sizeof(struct ucred64))) {
       return -(int64_t)EINVAL;
