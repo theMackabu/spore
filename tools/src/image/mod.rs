@@ -193,7 +193,10 @@ fn install_musl(root: &Path) -> io::Result<()> {
     let include = root.join("usr/include");
     for entry in fs::read_dir(headers)? {
         let entry = entry?;
-        copy_tree(&entry.path().canonicalize()?, &include.join(entry.file_name()))?;
+        copy_tree(
+            &entry.path().canonicalize()?,
+            &include.join(entry.file_name()),
+        )?;
     }
     for obj in ["crt1.o", "crti.o", "crtn.o", "Scrt1.o", "rcrt1.o"] {
         let src = gcc_file(crate::arch::Arch::Aarch64, obj)?;

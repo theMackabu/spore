@@ -252,7 +252,10 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   bool stopped = thread && thread->wait.reason == WAIT_TRACE;
   proc_append_char(dst, cap, &len, stopped ? 't' : proc_state_char(state));
   proc_append_str(dst, cap, &len, " (");
-  proc_append_str(dst, cap, &len, stopped ? "tracing stop" : state == THREAD_BLOCKED ? "sleeping" : thread_state_text(state));
+  proc_append_str(dst, cap, &len,
+                  stopped                   ? "tracing stop"
+                  : state == THREAD_BLOCKED ? "sleeping"
+                                            : thread_state_text(state));
   proc_append_str(dst, cap, &len, ")\nTgid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->id));
   proc_append_str(dst, cap, &len, "\nPid:\t");
