@@ -45,3 +45,4 @@ int64_t sys_fstatfs(uint64_t fd, uint64_t statfs_addr);
 int64_t sys_statx(uint64_t dirfd, uint64_t path_addr, uint64_t flags, uint64_t mask, uint64_t statx_addr);
 int64_t sys_newfstatat(uint64_t dirfd, uint64_t path_addr, uint64_t stat_addr, uint64_t flags);
 int64_t sys_openat2(struct trap_frame *frame, uint64_t dirfd, uint64_t path, uint64_t how, uint64_t size);
+int sys_fallocate(int fd, unsigned mode, uint64_t offset, uint64_t len);

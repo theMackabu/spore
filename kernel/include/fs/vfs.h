@@ -187,3 +187,4 @@ bool vfs_sync_mapped_range(const struct vfs_node *node, uint64_t start, uint64_t
 bool vfs_sync_storage(void);
 bool vfs_sync(void);
 bool vfs_shutdown(void);
+int vfs_fallocate(const struct vfs_node *node, uint64_t start, uint64_t end, bool keep, bool punch);

@@ -442,3 +442,14 @@ void vfs_page_cache_stats(struct vfs_stats *stats) {
   stats->page_cache_capacity = entries.limit;
   stats->page_cache_buckets = PAGE_BUCKETS;
 }
+
+void vfs_page_cache_zero(const struct vfs_node *node, uint64_t start, uint64_t end) {
+  for (struct vfs_page_cache_entry *e = files[file_bucket(node->ino, node->dev_id)]; e; e = e->file_next) {
+    if (!same_file(e, node) || e->off >= end || e->off + PAGE_SIZE <= start) { continue; }
+    uint64_t lo = e->off > start ? e->off : start;
+    uint64_t hi = e->off + PAGE_SIZE < end ? e->off + PAGE_SIZE : end;
+    void *dst = pmm_phys_to_virt(e->mapped.pa + (lo - e->off));
+    pmm_notify_write(dst, hi - lo);
+    kmemset(dst, 0, hi - lo);
+  }
+}

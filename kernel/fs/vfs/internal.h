@@ -32,3 +32,4 @@ bool vfs_paths_share_ramfs(const char *a, const char *b);
 void vfs_update_time_sources(void);
 void vfs_from_ramfs(const struct ramfs_node *node, struct vfs_node *out);
 void vfs_from_ext2(const struct ext2_node *node, struct vfs_node *out);
+void vfs_page_cache_zero(const struct vfs_node *node, uint64_t start, uint64_t end);

@@ -155,3 +155,4 @@ bool ext2_flush(struct ext2_fs *fs);
 bool ext2_drop_cache(struct ext2_fs *fs);
 uint64_t ext2_cache_used_pages(void);
 struct ext2_stats ext2_get_stats(void);
+int ext2_fallocate(struct ext2_fs *fs, struct ext2_node *node, uint64_t start, uint64_t end, bool keep, bool punch);

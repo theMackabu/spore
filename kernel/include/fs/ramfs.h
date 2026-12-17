@@ -200,3 +200,4 @@ int64_t ramfs_writeback(struct ramfs *fs, int index, uint64_t off, const void *s
 const char *ramfs_inode_path(struct ramfs *fs, int index, char *buf, size_t size);
 bool ramfs_refresh_node(struct ramfs *fs, int index, struct ramfs_node *out);
 uint64_t ramfs_backing_used_pages(void);
+int ramfs_fallocate(struct ramfs *fs, int index, uint64_t start, uint64_t end, bool keep, bool punch);

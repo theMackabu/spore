@@ -160,3 +160,26 @@ int64_t sys_faccessat(uint64_t dirfd, uint64_t path_addr, uint64_t mode, uint64_
   if (rc) { return rc; }
   return syscall_node_access_allowed(&node, mode) ? 0 : -EACCES;
 }
+
+int sys_fallocate(int fd, unsigned mode, uint64_t offset, uint64_t len) {
+  constexpr unsigned KEEP_SIZE = 1, PUNCH_HOLE = 2;
+  if (offset > INT64_MAX || !len || len > INT64_MAX) { return -EINVAL; }
+  if (len > INT64_MAX - offset) { return -27; }
+  if (mode & ~(KEEP_SIZE | PUNCH_HOLE)) { return -EOPNOTSUPP; }
+  if (mode == PUNCH_HOLE) { return -EOPNOTSUPP; }
+  struct open_file *file = cell_fd_file(fd);
+  if (!file || (file->flags & LINUX_O_PATH) || !linux_open_writable(file->flags)) { return -EBADF; }
+  if (file->type == OPEN_PIPE) { return -29; }
+  if (file->type != OPEN_VFS || file->node.device != RAMFS_DEV_NONE) { return -19; }
+  if (file->node.is_dir) { return -EISDIR; }
+  if (!vfs_refresh(&file->node, &file->node)) { return -EIO; }
+  uint64_t end = offset + len;
+  struct domain *d = cell_current_domain_internal();
+  if (!(mode & KEEP_SIZE) && end > file->node.size && end > d->fsize_soft) {
+    size_t bytes = 1;
+    return cell_file_write_limit(d, end, &bytes);
+  }
+  int rc = vfs_fallocate(&file->node, offset, end, mode & KEEP_SIZE, mode & PUNCH_HOLE);
+  if (!rc) { fsnotify_file_event(file, FS_MODIFY); }
+  return rc;
+}

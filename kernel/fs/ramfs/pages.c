@@ -283,3 +283,45 @@ int64_t ramfs_write(struct ramfs *fs, int index, uint64_t off, const void *src, 
 int64_t ramfs_writeback(struct ramfs *fs, int index, uint64_t off, const void *src, uint64_t len) {
   return write_file(fs, index, off, src, len, true);
 }
+
+int ramfs_fallocate(struct ramfs *fs, int index, uint64_t start, uint64_t end, bool keep, bool punch) {
+  struct ramfs_mem_node *node = ramfs_get_inode(fs, index);
+  if (!node || node->is_dir || node->device != RAMFS_DEV_NONE || !node->writable) { return -22; }
+  if (end > RAMFS_MAX_FILE_SIZE) { return -27; }
+  if (punch) {
+    int *link = &node->first_page;
+    while (*link >= 0) {
+      int slot = *link;
+      struct ramfs_backing_page *b = &backing_pages[slot];
+      uint64_t lo = (uint64_t)b->file_page * RAMFS_PAGE_SIZE, hi = lo + RAMFS_PAGE_SIZE;
+      if (start <= lo && hi <= end) {
+        *link = b->next;
+        free_backing_slot(fs, slot);
+        continue;
+      }
+      if (lo < end && hi > start) {
+        uint64_t from = start > lo ? start : lo;
+        kmemset(b->data + (from - lo), 0, (end < hi ? end : hi) - from);
+      }
+      link = &b->next;
+    }
+    release_empty_table();
+  } else {
+    int original = node->first_page;
+    for (uint64_t i = start / RAMFS_PAGE_SIZE; i <= (end - 1) / RAMFS_PAGE_SIZE; ++i) {
+      int rc = ensure_backing_page(fs, index, i);
+      if (rc < 0) {
+        while (node->first_page != original) {
+          int slot = node->first_page;
+          node->first_page = backing_pages[slot].next;
+          free_backing_slot(fs, slot);
+        }
+        release_empty_table();
+        return rc == -28 ? -28 : -12;
+      }
+    }
+    if (!keep && node->size < end) { node->size = end; }
+  }
+  node->ctime = node->mtime = ramfs_now_sec;
+  return 0;
+}

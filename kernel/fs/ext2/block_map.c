@@ -131,8 +131,8 @@ rollback:
 }
 
 static bool trim_branch(struct ext2_fs *fs, struct ext2_node *node, uint32_t parent, uint32_t slot, uint32_t block,
-                        uint32_t span, uint32_t keep) {
-  if (!block || keep >= span) { return true; }
+                        uint32_t span, uint32_t first, uint32_t end) {
+  if (!block || first >= span || !end) { return true; }
   if (block >= fs->block_count) { return false; }
   if (span > 1) {
     uint32_t entries = fs->block_size / sizeof(uint32_t);
@@ -143,14 +143,11 @@ static bool trim_branch(struct ext2_fs *fs, struct ext2_node *node, uint32_t par
       if (!read_slot(fs, block, i, &child)) { return false; }
       if (!child) { continue; }
       uint32_t start = i * child_span;
-      uint32_t retain = keep > start ? keep - start : 0;
-      if (retain && retain < child_span) {
-        if (!trim_branch(fs, node, block, i, child, child_span, retain) || !read_slot(fs, block, i, &child)) {
+      if (first < start + child_span && end > start) {
+        uint32_t lo = first > start ? first - start : 0;
+        if (!trim_branch(fs, node, block, i, child, child_span, lo, end - start) || !read_slot(fs, block, i, &child)) {
           return false;
         }
-      } else if (!retain) {
-        if (!trim_branch(fs, node, block, i, child, child_span, 0)) { return false; }
-        child = 0;
       }
       occupied |= child != 0;
     }
@@ -177,13 +174,52 @@ static bool trim_branch(struct ext2_fs *fs, struct ext2_node *node, uint32_t par
   return true;
 }
 
-bool ext2_trim_blocks(struct ext2_fs *fs, struct ext2_node *node, uint32_t keep) {
+static bool remove_blocks(struct ext2_fs *fs, struct ext2_node *node, uint32_t first, uint32_t end) {
   uint32_t span = 1;
   uint32_t start = 0;
   for (uint32_t root = 0; root < 15; ++root) {
     if (root >= 12) { span *= fs->block_size / sizeof(uint32_t); }
-    if (!trim_branch(fs, node, 0, root, node->blocks[root], span, keep > start ? keep - start : 0)) { return false; }
+    if (start >= end) { break; }
+    if (!trim_branch(fs, node, 0, root, node->blocks[root], span, first > start ? first - start : 0, end - start)) {
+      return false;
+    }
     start += span;
   }
   return true;
+}
+
+bool ext2_trim_blocks(struct ext2_fs *fs, struct ext2_node *node, uint32_t keep) {
+  return remove_blocks(fs, node, keep, UINT32_MAX);
+}
+
+static bool zero_part(struct ext2_fs *fs, struct ext2_node *node, uint64_t pos, uint32_t len) {
+  uint32_t block;
+  if (!ext2_file_block(fs, node, pos / fs->block_size, &block)) { return false; }
+  return !block || ext2_write_bytes(fs, (uint64_t)block * fs->block_size + pos % fs->block_size, ext2_zero_block, len);
+}
+
+int ext2_fallocate(struct ext2_fs *fs, struct ext2_node *node, uint64_t start, uint64_t end, bool keep, bool punch) {
+  if (!fs->write || fs->block_size > sizeof(ext2_zero_block)) { return -EXT2_EIO; }
+  if (end > UINT32_MAX) { return -EXT2_EFBIG; }
+  uint64_t size = fs->block_size;
+  int rc = 0;
+  if (punch) {
+    if (start % size) {
+      uint64_t bytes = size - start % size;
+      if (bytes > end - start) { bytes = end - start; }
+      if (!zero_part(fs, node, start, bytes)) { return -EXT2_EIO; }
+      start += bytes;
+    }
+    if (start < end && end % size && !zero_part(fs, node, end - end % size, end % size)) { return -EXT2_EIO; }
+    if (start / size < end / size && !remove_blocks(fs, node, start / size, end / size)) { rc = -EXT2_EIO; }
+  } else {
+    for (uint32_t i = start / size; i <= (end - 1) / size; ++i) {
+      uint32_t block;
+      rc = ext2_file_block_for_write(fs, node, i, &block, true);
+      if (rc) { break; }
+    }
+    if (!rc && !keep && node->size < end) { node->size = end; }
+  }
+  node->mtime = node->ctime = ext2_now_sec();
+  return ext2_write_inode(fs, node) ? rc : -EXT2_EIO;
 }

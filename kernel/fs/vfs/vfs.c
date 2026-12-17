@@ -500,3 +500,22 @@ bool vfs_refresh(const struct vfs_node *node, struct vfs_node *out) {
   }
   return false;
 }
+
+int vfs_fallocate(const struct vfs_node *node, uint64_t start, uint64_t end, bool keep, bool punch) {
+  if (!vfs_node_cacheable(node) || end <= start) { return -22; }
+  if (vfs_readonly_node(node)) { return -30; }
+  if (vfs_write_sealed(node) || (!keep && end > node->size && vfs_truncate_sealed(node, end))) { return -1; }
+  vfs_update_time_sources();
+  if (!vfs_sync_mapped_range(node, start & ~4095ull, end)) { return -5; }
+  int rc;
+  if (node->backend == VFS_EXT2) {
+    struct ext2_node ext;
+    if (!ext2_inode(vfs_root_ext2, node->ext2.ino, &ext)) { return -5; }
+    rc = ext2_fallocate(vfs_root_ext2, &ext, start, end, keep, punch);
+  } else {
+    rc = ramfs_fallocate(node->ramfs.fs, node->ramfs.index, start, end, keep, punch);
+  }
+  if (!rc && punch) { vfs_page_cache_zero(node, start, end); }
+  vfs_lookup_cache_changed(node);
+  return rc;
+}

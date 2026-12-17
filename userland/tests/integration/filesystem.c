@@ -280,6 +280,34 @@ static bool check_record_locks(int fd, bool locked) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+static bool allocate_and_punch(const char *path) {
+  int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
+  if (fd < 0) { return false; }
+  unlink(path);
+  struct stat before, after;
+  const size_t page = 4096, bytes = 18 * page;
+  bool ok = !fallocate(fd, 0, 0, bytes) && !fstat(fd, &before) && before.st_size == (off_t)bytes &&
+            before.st_blocks >= (blkcnt_t)(bytes / 512);
+  unsigned char *map = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  if (map == MAP_FAILED) {
+    close(fd);
+    return false;
+  }
+  memset(map, 'A', bytes);
+  ok = ok && !fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 10 * page + 1, 6 * page - 2) &&
+       !fstat(fd, &after) && after.st_size == before.st_size && after.st_blocks < before.st_blocks &&
+       map[10 * page] == 'A' && !map[10 * page + 1] && !map[12 * page] && !map[16 * page - 2] &&
+       map[16 * page - 1] == 'A' && map[17 * page] == 'A';
+  munmap(map, bytes);
+  unsigned char buf[2];
+  ok = ok && pread(fd, buf, 2, 10 * page) == 2 && buf[0] == 'A' && !buf[1] &&
+       lseek(fd, 11 * page, SEEK_HOLE) == (off_t)(11 * page) && !fallocate(fd, 0, 11 * page, 4 * page) &&
+       lseek(fd, 11 * page, SEEK_DATA) == (off_t)(11 * page) && pread(fd, buf, 2, 11 * page) == 2 && !buf[0] && !buf[1];
+  close(fd);
+  printf("[spore] fallocate and hole punch %s: %s\n", path, ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static bool file_transfers(void) {
   int in = open("/tmp/xfer-in", O_CREAT | O_TRUNC | O_RDWR, 0600);
   int out = open("/tmp/xfer-out", O_CREAT | O_TRUNC | O_RDWR, 0600);
@@ -550,10 +578,10 @@ int integration_fs_demo(void) {
   if (!saw_b) { ok = 0; }
   if (!rename_entries("/rename-check") || !rename_entries("/tmp/rename-check") || !open_unlinked_ext2() ||
       !removal_errors("/unlink-test", 1) || !removal_errors("/tmp/unlink-test", 0) || !flock_regression() ||
-      !file_transfers() || !pipe_resizing() || !record_lock_regression() || !inotify_shared_watch() ||
-      !integration_notify_suite() || !fd_limit_regression() || !eventfd_counter() || !epoll_watch_lifetime() ||
-      !epoll_ready_queue() || !integration_fifo_suite() || !integration_open_suite() || !pathname_page_boundary() ||
-      !getdents_proc_batches() || !getdents_fault_resume()) {
+      !allocate_and_punch("/tmp/alloc") || !allocate_and_punch("/alloc") || !file_transfers() || !pipe_resizing() ||
+      !record_lock_regression() || !inotify_shared_watch() || !integration_notify_suite() || !fd_limit_regression() ||
+      !eventfd_counter() || !epoll_watch_lifetime() || !epoll_ready_queue() || !integration_fifo_suite() ||
+      !integration_open_suite() || !pathname_page_boundary() || !getdents_proc_batches() || !getdents_fault_resume()) {
     ok = 0;
   }
   if (unlink("b") != 0) { ok = 0; }
