@@ -38,3 +38,4 @@ int sys_futex_waitv(struct trap_frame *frame, uint64_t addr, unsigned count, uns
 int sys_kcmp(int pid1, int pid2, int type, uint64_t idx1, uint64_t idx2);
 int sys_personality(uint32_t persona);
 int64_t sys_process_vm_readv(int pid, uint64_t local, uint64_t nl, uint64_t remote, uint64_t nr, uint64_t flags);
+int sys_perf_event_open(uint64_t addr, int pid, int cpu, int group, uint64_t flags);

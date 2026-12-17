@@ -133,6 +133,8 @@ struct thread {
   int8_t nice;
   uint8_t sched_credit;
   struct cpu_time cpu_time;
+  struct perf_counter *perf;
+  uint64_t switches;
   uint64_t minor_faults, major_faults;
   uint64_t start_ticks;
   struct domain *domain;
@@ -199,3 +201,5 @@ int cell_current_tid(void);
 
 int cell_rseq(uint64_t addr, unsigned size, unsigned flags, uint32_t signature);
 bool cell_rseq_resume(struct thread *t, struct trap_frame *frame, bool signal);
+
+void cell_perf_exit(struct thread *t);

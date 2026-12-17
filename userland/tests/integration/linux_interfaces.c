@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/inet_diag.h>
+#include <linux/perf_event.h>
 #include <linux/rtnetlink.h>
 #include <linux/sock_diag.h>
 #include <linux/sockios.h>
@@ -373,6 +374,26 @@ static int pidfds(void) {
   return ok;
 }
 
+static int software_events(void) {
+  struct perf_event_attr a = {.size = sizeof(a),
+                              .type = PERF_TYPE_SOFTWARE,
+                              .config = PERF_COUNT_SW_TASK_CLOCK,
+                              .disabled = 1,
+                              .read_format = PERF_FORMAT_ID};
+  int fd = syscall(SYS_perf_event_open, &a, 0, -1, -1, PERF_FLAG_FD_CLOEXEC);
+  uint64_t id = 0, v[2] = {0}, after[2] = {0};
+  int ok = fd >= 0 && fcntl(fd, F_GETFD) == FD_CLOEXEC && !ioctl(fd, PERF_EVENT_IOC_ID, &id) && id &&
+           read(fd, v, sizeof(v)) == sizeof(v) && !v[0] && v[1] == id && !ioctl(fd, PERF_EVENT_IOC_ENABLE, 0);
+  for (int i = 0; i < 100; i++)
+    syscall(SYS_getpid);
+  ok = ok && !ioctl(fd, PERF_EVENT_IOC_DISABLE, 0) && read(fd, v, sizeof(v)) == sizeof(v) && v[0] > 0 &&
+       read(fd, after, sizeof(after)) == sizeof(after) && after[0] == v[0] && !ioctl(fd, PERF_EVENT_IOC_RESET, 0) &&
+       read(fd, v, sizeof(v)) == sizeof(v) && !v[0];
+  if (fd >= 0) close(fd);
+  printf("[spore] software task clock: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  return ok;
+}
+
 static int process_vectors(void) {
   char source[] = "abcdefgh", dest[8] = {0};
   struct iovec local[] = {{dest, 3}, {dest + 3, 5}}, remote[] = {{source + 4, 4}, {source, 4}};
@@ -431,5 +452,5 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return process_vectors() && pidfds() && kernel_log() && a && b && c && d;
+  return software_events() && process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }

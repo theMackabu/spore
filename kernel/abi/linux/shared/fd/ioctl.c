@@ -173,6 +173,9 @@ static int64_t interface_ioctl(uint64_t fd, uint32_t request, uint64_t arg) {
 
 int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg) {
   uint32_t req = (uint32_t)request;
+  struct open_file *anon = fd_file(fd);
+  if (anon && anon->type == OPEN_ANON && req != FIONBIO && req != FIOCLEX && req != FIONCLEX)
+    return anon->anon.ops->ioctl ? anon->anon.ops->ioctl(anon, req, arg) : -ENOTTY;
   if (req == SIOCGIFTXQLEN || req == SIOCGIFINDEX || req == SIOCGIFFLAGS || req == SIOCSIFFLAGS) {
     return interface_ioctl(fd, req, arg);
   }

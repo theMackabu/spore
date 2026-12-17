@@ -33,6 +33,7 @@ enum open_file_type {
   OPEN_EPOLL,
   OPEN_EVENTFD,
   OPEN_TIMERFD,
+  OPEN_ANON,
   OPEN_SIGNALFD,
   OPEN_INOTIFY,
   OPEN_URING,
@@ -41,6 +42,14 @@ enum open_file_type {
 };
 
 struct epoll_watch;
+struct open_file;
+struct anon_ops {
+  const char *name;
+  void (*close)(void *state);
+  int64_t (*read)(struct open_file *file, uint64_t buf, uint64_t len, struct trap_frame *frame);
+  int64_t (*ioctl)(struct open_file *file, uint32_t request, uint64_t arg);
+  int (*poll)(struct open_file *file, int events);
+};
 
 constexpr size_t FD_PATH_MAX = CELL_PATH_MAX + 16;
 
@@ -56,6 +65,10 @@ struct open_file {
   char path[FD_PATH_MAX];
   struct vfs_node node;
   union {
+    struct {
+      const struct anon_ops *ops;
+      void *state;
+    } anon;
     struct {
       struct pipe_obj *pipe;
       char uuid[38];
@@ -245,3 +258,6 @@ bool cell_fd_path(int fd, char *out, size_t cap);
 void cell_fd_set_dir_offset(int fd, uint64_t offset);
 int cell_fd_flock(int fd, int operation, struct trap_frame *frame);
 struct open_file *cell_alloc_open_file(void);
+
+int cell_anon_fd(const struct anon_ops *ops, void *state, uint32_t flags);
+void *cell_anon_state(int fd, const struct anon_ops *ops);

@@ -68,6 +68,7 @@ void cell_release_open_file(struct open_file *file) {
         file->proc_link) {
       socket_unregister(file);
     }
+    if (file->type == OPEN_ANON) file->anon.ops->close(file->anon.state);
     if (file->type == OPEN_PIDFD) { cell_pidfd_close(file); }
     if (file->type == OPEN_TIMERFD) { cell_timerfd_close(file); }
     if (file->type == OPEN_SIGNALFD) { cell_signalfd_close(); }
@@ -375,7 +376,8 @@ bool cell_file_stat(struct open_file *file, struct vfs_node *out) {
     *out = (struct vfs_node){.ino = file->file_id, .mode = 0100700, .links_count = 1, .dev_id = VFS_DEV_PIDFS};
     return true;
   }
-  if (file->type == OPEN_TIMERFD || file->type == OPEN_EVENTFD || file->type == OPEN_SIGNALFD) {
+  if (file->type == OPEN_ANON || file->type == OPEN_TIMERFD || file->type == OPEN_EVENTFD ||
+      file->type == OPEN_SIGNALFD) {
     *out = (struct vfs_node){.ino = file->file_id, .mode = 0600, .links_count = 1, .dev_id = 5};
     return true;
   }
@@ -438,4 +440,23 @@ bool cell_fd_path(int fd, char *out, size_t cap) {
 void cell_fd_set_dir_offset(int fd, uint64_t offset) {
   struct domain *domain = cell_current_domain_internal();
   if (cell_file_at(domain, fd) != NULL) { cell_file_at(domain, fd)->offset = offset; }
+}
+
+// Ownership transfers even if allocation or installation fails.
+int cell_anon_fd(const struct anon_ops *ops, void *state, uint32_t flags) {
+  struct open_file *file = cell_alloc_open_file();
+  if (!file) {
+    ops->close(state);
+    return -23;
+  }
+  file->type = OPEN_ANON;
+  file->anon.ops = ops;
+  file->anon.state = state;
+  file->flags = flags & ~LINUX_O_CLOEXEC;
+  copy_cstr(file->path, sizeof(file->path), ops->name);
+  return cell_install_fd(cell_current_domain_internal(), file, flags & LINUX_O_CLOEXEC);
+}
+void *cell_anon_state(int fd, const struct anon_ops *ops) {
+  struct open_file *file = cell_fd_file(fd);
+  return file && file->type == OPEN_ANON && file->anon.ops == ops ? file->anon.state : NULL;
 }

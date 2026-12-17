@@ -117,6 +117,7 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader) {
 void cell_release_thread(struct thread *thread) {
   if (thread == NULL || thread->domain == NULL) { return; }
   struct domain *domain = thread->domain;
+  cell_perf_exit(thread);
   cell_pidfd_thread_exit(domain, thread->tid);
   if (domain->refcount > 0) { --domain->refcount; }
   cell_free_signals(&thread->queued_signals);
@@ -254,7 +255,10 @@ static void schedule(struct trap_frame *frame, bool saved) {
       if (!saved) { cell_save_current(frame); }
       if (current_thread != NULL && current_thread->running_cpu == (int)cpu) { current_thread->running_cpu = -1; }
       cell_account_mode(CPU_SYSTEM);
-      if (candidate != current_thread) { cell_note_switch(); }
+      if (candidate != current_thread) {
+        ++candidate->switches;
+        cell_note_switch();
+      }
       smp_set_current_thread_slot(cpu, candidate);
       candidate->running_cpu = (int)cpu;
       cleanup_reaped_current_domain(old_domain, candidate);

@@ -35,6 +35,7 @@ int cell_thread_poll_events(struct thread *thread, struct open_file *file, int e
     if (!file->pidfd.exited) { return 0; }
     return (events & (CELL_POLLIN | CELL_POLLRDNORM)) | (file->pidfd.id ? 0 : CELL_POLLHUP);
   }
+  if (file->type == OPEN_ANON) return file->anon.ops->poll ? file->anon.ops->poll(file, events) : 0;
   if (file->type == OPEN_TIMERFD) { return cell_timerfd_ready(file) ? events & CELL_POLLIN : 0; }
   if (file->type == OPEN_SIGNALFD) { return cell_signalfd_ready(thread, file) ? events & CELL_POLLIN : 0; }
   if (file->type == OPEN_URING) { return uring_poll(&file->ring, events); }
