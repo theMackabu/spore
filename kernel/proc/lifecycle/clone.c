@@ -91,7 +91,7 @@ int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, 
     }
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child_domain->id));
-  copy_cstr(child_domain->name, sizeof(child_domain->name), parent->name);
+  copy_cstr(child_domain->name, sizeof(child_domain->name), cell_current_name());
   smp_notify();
   return pidns_self_view(child_domain->id);
 }
@@ -149,7 +149,7 @@ int cell_vfork_current(struct trap_frame *frame, uint64_t newsp, uint64_t flags,
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child->id));
   trap_set_result(frame, (uint64_t)pidns_self_view(child->id));
-  copy_cstr(child->name, sizeof(child->name), parent->name);
+  copy_cstr(child->name, sizeof(child->name), cell_current_name());
   cell_current_thread_internal()->running_cpu = -1;
   cell_current_thread_internal()->wait.reason = WAIT_VFORK;
   cell_current_thread_internal()->wait.target = child->id;
@@ -167,6 +167,7 @@ int cell_clone_thread_current(struct trap_frame *frame, uint64_t flags, uint64_t
   if (thread == NULL) { return -EAGAIN; }
   cell_save_current(frame);
   thread->state = THREAD_RUNNABLE;
+  copy_cstr(thread->comm, sizeof(thread->comm), cell_current_name());
   thread->tf = cell_current_thread_internal()->tf;
   thread->context = cell_current_thread_internal()->context;
   thread->signal_mask = cell_current_thread_internal()->signal_mask;

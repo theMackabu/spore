@@ -222,14 +222,19 @@ int cell_current_ppid(void) {
 }
 
 const char *cell_current_name(void) {
-  struct domain *domain = cell_current_domain_internal();
-  return domain == NULL ? "-" : domain->name;
+  const struct thread *t = cell_current_thread_internal();
+  if (!t || !t->domain) { return "-"; }
+  return t->tid == t->domain->id ? t->domain->name : t->comm;
 }
 
 void cell_set_current_name(const char *name) {
-  struct domain *domain = cell_current_domain_internal();
-  if (domain == NULL) { return; }
-  copy_cstr(domain->name, sizeof(domain->name), name);
+  struct thread *t = cell_current_thread_internal();
+  if (!t || !t->domain) { return; }
+  if (t->tid == t->domain->id) {
+    copy_cstr(t->domain->name, sizeof(t->domain->name), name);
+  } else {
+    copy_cstr(t->comm, sizeof(t->comm), name);
+  }
 }
 
 int cell_getpgid(int pid) {

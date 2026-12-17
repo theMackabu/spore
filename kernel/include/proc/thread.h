@@ -106,6 +106,7 @@ struct thread_wait {
 struct thread {
   struct pid_entry *pid_entry;
   int tid;
+  char comm[16];
   int running_cpu;
   uint64_t cpu_ticks, minor_faults, major_faults;
   uint64_t start_ticks;

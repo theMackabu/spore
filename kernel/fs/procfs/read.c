@@ -166,13 +166,17 @@ struct proc_task {
   const struct thread *thread;
 };
 
+static const char *task_name(const struct proc_task *task) {
+  return task->thread && task->thread->tid != task->domain->id ? task->thread->comm : task->domain->name;
+}
+
 static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task *task) {
   size_t len = 0;
   const struct domain *domain = task->domain;
   struct cell_memory_accounting mem = {0};
   (void)cell_memory_accounting(domain, &mem);
   proc_append_str(dst, cap, &len, "Name:\t");
-  proc_append_str(dst, cap, &len, domain->name);
+  proc_append_str(dst, cap, &len, task_name(task));
   proc_append_str(dst, cap, &len, "\nUmask:\t0");
   for (int shift = 6; shift >= 0; shift -= 3) {
     proc_append_char(dst, cap, &len, '0' + ((domain->umask >> shift) & 7));
@@ -265,7 +269,7 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   uint64_t utime = task->thread ? task->thread->cpu_ticks : domain->cpu_ticks;
   proc_append_u64(dst, cap, &len, pidns_local(task->view, task->thread ? task->thread->tid : domain->id));
   proc_append_str(dst, cap, &len, " (");
-  proc_append_str(dst, cap, &len, domain->name);
+  proc_append_str(dst, cap, &len, task_name(task));
   proc_append_str(dst, cap, &len, ") ");
   proc_append_char(dst, cap, &len, proc_state_char(task->thread ? task->thread->state : cell_domain_state(domain)));
   proc_append_char(dst, cap, &len, ' ');
@@ -337,8 +341,7 @@ static size_t proc_pid_statm_text(char *dst, size_t cap, const struct proc_task 
 
 static size_t proc_pid_comm_text(char *dst, size_t cap, const struct proc_task *task) {
   size_t len = 0;
-  const struct domain *domain = task->domain;
-  proc_append_str(dst, cap, &len, domain->name);
+  proc_append_str(dst, cap, &len, task_name(task));
   proc_append_char(dst, cap, &len, '\n');
   return len;
 }
