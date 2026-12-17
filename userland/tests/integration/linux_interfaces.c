@@ -55,6 +55,31 @@ static int clocks(void) {
   return info.uptime >= t.tv_sec && info.uptime <= t.tv_sec + 1 && seconds >= info.uptime && seconds <= info.uptime + 1;
 }
 
+static int credentials(void) {
+  pid_t child = fork();
+  if (!child) {
+    const char *name = "/tmp/fsid-check";
+    if (syscall(SYS_setfsgid, 1001) || syscall(SYS_setfsuid, 1002)) { _exit(1); }
+    int fd = open(name, O_CREAT | O_EXCL | O_WRONLY, 0600);
+    struct stat st;
+    if (fd < 0 || fstat(fd, &st) || st.st_uid != 1002 || st.st_gid != 1001 || geteuid() || getegid()) { _exit(2); }
+    close(fd);
+    unlink(name);
+    if (syscall(SYS_setfsuid, 0) != 1002 || syscall(SYS_setfsgid, 0) != 1001 || setgid(1000) || setuid(1000)) {
+      _exit(3);
+    }
+    if (syscall(SYS_setfsgid, 0) != 1000 || syscall(SYS_setfsgid, -1) != 1000) { _exit(4); }
+    if (open("/dev/plant", O_CREAT | O_WRONLY, 0600) != -1 || errno != EACCES) { _exit(5); }
+    char path[80], buf[80];
+    snprintf(path, sizeof(path), "/proc/%d/fd/1", getppid());
+    if (readlink(path, buf, sizeof(buf)) >= 0) { _exit(6); }
+    snprintf(path, sizeof(path), "/proc/%d/environ", getppid());
+    _exit(contents(path, buf, sizeof(buf), 16) >= 0);
+  }
+  int status;
+  return child > 0 && waitpid(child, &status, 0) == child && !status;
+}
+
 static int files(void) {
   static char buf[32768];
   struct stat st;
@@ -185,7 +210,8 @@ static int sockets(void) {
 }
 
 int integration_linux_interfaces(void) {
-  int a = clocks(), b = files(), c = sockets();
-  printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d)\n", a && b && c ? "PASS" : "FAIL", a, b, c);
-  return a && b && c;
+  int a = clocks(), b = files(), c = sockets(), d = credentials();
+  printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
+         c, d);
+  return a && b && c && d;
 }

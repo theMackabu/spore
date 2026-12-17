@@ -148,7 +148,7 @@ int cell_fd_unix_bind(int fd, const char *path) {
   if (file->unix_bound) { return -EINVAL; }
   int rc = vfs_mkspecial(path, 0140000 | cell_creation_mode(0777), &node);
   if (rc) { return rc == -17 ? -EADDRINUSE : rc; }
-  (void)vfs_chown_node(&node, cell_current_euid(), cell_current_egid());
+  (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());
   if (!vfs_retain_node(&node)) {
     (void)vfs_remove(path);
     return -12;

@@ -89,6 +89,10 @@ static bool proc_node(struct vfs_node *out, const struct domain *d, int tid, uns
     .mtime = now,
     .proc = {.pid = d->id, .tid = tid, .fd = fd},
   };
+  if (device == RAMFS_DEV_PROC_PID_ENVIRON || device == RAMFS_DEV_PROC_PID_AUXV || device == RAMFS_DEV_PROC_PID_IO ||
+      device == RAMFS_DEV_PROC_PID_FDINFO || (device == RAMFS_DEV_PROC_PID_FD && type == VFS_DT_DIR)) {
+    out->mode = type == VFS_DT_DIR ? 0040500u : 0100400u;
+  }
   if (device == RAMFS_DEV_PROC_PID_OOM_ADJ || device == RAMFS_DEV_PROC_UID_MAP || device == RAMFS_DEV_PROC_GID_MAP ||
       device == RAMFS_DEV_PROC_SETGROUPS) {
     out->mode = 0100644u;
@@ -111,10 +115,11 @@ static size_t ns_link(const struct domain *d, enum namespace_kind kind, char *ou
 bool vfs_proc_may_inspect(const struct domain *d) {
   const struct domain *caller = cell_current_domain_internal();
   if (!d) { return false; }
-  return caller == d || cell_ns_capable(d->user_ns, CAP_SYS_PTRACE) ||
-         (!d->nondumpable && caller && caller->user_ns == d->user_ns && caller->euid == d->uid &&
-          caller->euid == d->euid && caller->euid == d->saved_uid && caller->egid == d->gid &&
-          caller->egid == d->egid && caller->egid == d->saved_gid);
+  if (caller == d || cell_ns_capable(d->user_ns, CAP_SYS_PTRACE)) { return true; }
+  if (!caller || caller->user_ns != d->user_ns || d->nondumpable) { return false; }
+  uint32_t uid = cell_current_fsuid(), gid = cell_current_fsgid();
+  return uid == d->uid && uid == d->euid && uid == d->saved_uid && gid == d->gid && gid == d->egid &&
+         gid == d->saved_gid;
 }
 
 static bool namespace_entry(struct vfs_node *out, const struct domain *d, int tid, const char *name, bool follow) {

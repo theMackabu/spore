@@ -356,6 +356,15 @@ uint32_t cell_setfsid(bool group, uint32_t id) {
   if (id == UINT32_MAX || !userns_translate(d->user_ns, group, id, &id)) { return old; }
   if ((group ? held_id(id, d->gid, d->egid, d->saved_gid) : held_id(id, d->uid, d->euid, d->saved_uid)) ||
       cell_capable(group ? CAP_SETGID : CAP_SETUID)) {
+    if (!group && *current != id) {
+      const uint32_t fs_caps = (1u << CAP_CHOWN) | (1u << CAP_DAC_OVERRIDE) | (1u << CAP_DAC_READ_SEARCH) |
+                               (1u << CAP_FOWNER) | (1u << CAP_FSETID);
+      if (!old) {
+        t->capabilities.effective &= ~fs_caps;
+      } else if (!userns_visible(d->user_ns, false, id)) {
+        t->capabilities.effective |= t->capabilities.permitted & fs_caps;
+      }
+    }
     *current = id;
   }
   return old;
