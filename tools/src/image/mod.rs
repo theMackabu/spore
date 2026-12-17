@@ -188,7 +188,13 @@ fn install_musl(root: &Path) -> io::Result<()> {
     let headers = gcc_file(crate::arch::Arch::Aarch64, "include")?
         .join("../../../../../aarch64-unknown-linux-musl/sys-include")
         .canonicalize()?;
-    copy_tree(&headers, &root.join("usr/include"))?;
+    // Nix links top-level UAPI directories into the cross sysroot from a
+    // separate store path. Materialize those directories in the guest.
+    let include = root.join("usr/include");
+    for entry in fs::read_dir(headers)? {
+        let entry = entry?;
+        copy_tree(&entry.path().canonicalize()?, &include.join(entry.file_name()))?;
+    }
     for obj in ["crt1.o", "crti.o", "crtn.o", "Scrt1.o", "rcrt1.o"] {
         let src = gcc_file(crate::arch::Arch::Aarch64, obj)?;
         if src.exists() {
