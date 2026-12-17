@@ -29,7 +29,7 @@ enum {
   NET_ECONNREFUSED = 111,
 };
 
-static const uint8_t local_mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
+const uint8_t net_local_mac[6] = {0x52, 0x54, 0x00, 0x12, 0x34, 0x56};
 static const uint8_t broadcast_mac[6] = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff};
 
 struct arp_cache_entry {
@@ -87,7 +87,8 @@ static void store_ip(uint8_t *p, uint32_t ip) {
 }
 
 static bool mac_is_for_us(const uint8_t *dst) {
-  return kmemcmp(dst, local_mac, sizeof(local_mac)) == 0 || kmemcmp(dst, broadcast_mac, sizeof(broadcast_mac)) == 0;
+  return kmemcmp(dst, net_local_mac, sizeof(net_local_mac)) == 0 ||
+         kmemcmp(dst, broadcast_mac, sizeof(broadcast_mac)) == 0;
 }
 
 static uint32_t route_next_hop(uint32_t dst_ip) {
@@ -130,7 +131,7 @@ static bool is_invalid_wire_source(uint32_t ip) {
 static void send_arp(uint16_t op, const uint8_t *dst_mac, uint32_t target_ip, const uint8_t *target_mac) {
   uint8_t frame[ETH_HEADER_LEN + 28];
   kmemcpy(frame, dst_mac, 6);
-  kmemcpy(frame + 6, local_mac, 6);
+  kmemcpy(frame + 6, net_local_mac, 6);
   store_be16(frame + 12, ETH_TYPE_ARP);
   uint8_t *arp = frame + ETH_HEADER_LEN;
   store_be16(arp, 1);
@@ -138,7 +139,7 @@ static void send_arp(uint16_t op, const uint8_t *dst_mac, uint32_t target_ip, co
   arp[4] = 6;
   arp[5] = 4;
   store_be16(arp + 6, op);
-  kmemcpy(arp + 8, local_mac, 6);
+  kmemcpy(arp + 8, net_local_mac, 6);
   store_ip(arp + 14, local_ip);
   kmemcpy(arp + 18, target_mac, 6);
   store_ip(arp + 24, target_ip);
@@ -276,7 +277,7 @@ static bool send_ipv4_frame(struct ipv4_frame *frame, uint8_t proto, uint8_t ttl
   uint32_t next_hop;
   bool resolved = resolve_mac_cached(dst_ip, frame->ethernet, &next_hop);
   if (!resolved) { kmemset(frame->ethernet, 0, 6); }
-  kmemcpy(frame->ethernet + 6, local_mac, 6);
+  kmemcpy(frame->ethernet + 6, net_local_mac, 6);
   store_be16(frame->ethernet + 12, ETH_TYPE_IPV4);
   uint8_t *ip = frame->ip;
   ip[0] = 0x45;

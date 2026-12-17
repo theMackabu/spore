@@ -11,6 +11,8 @@ enum {
   NET_IP_UDP = 17,
 };
 
+extern const uint8_t net_local_mac[6];
+
 struct net_config {
   uint32_t local_ip;
   uint32_t gateway_ip;
