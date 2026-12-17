@@ -78,6 +78,7 @@ struct domain {
   struct cpu_budget budget;
   struct signal_action signal_actions[65];
   uint64_t pending_signals;
+  struct queued_signal *queued_signals;
   struct siginfo_fields64 pending_child;
   struct parent_notifications *parent_notifications;
   struct trace_target *tracees;

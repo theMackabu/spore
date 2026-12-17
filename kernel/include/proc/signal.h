@@ -4,6 +4,8 @@
 #include <stdint.h>
 
 struct domain;
+struct queued_signal;
+struct siginfo_fields64;
 struct thread;
 struct trap_frame;
 
@@ -29,6 +31,9 @@ bool cell_deliver_pending_signals_current(struct trap_frame *frame);
 bool cell_signal_current(int signal, struct trap_frame *frame);
 bool cell_signal_current_fault(int signal, struct trap_frame *frame, uint64_t fault_addr, int sig_code);
 uint64_t cell_sanitize_signal_mask(uint64_t mask);
+void cell_free_signals(struct queued_signal **queue);
+int cell_send_queued(struct domain *victim, struct thread *target, struct siginfo_fields64 info);
+int cell_post_signal(struct domain *victim, struct thread *target, struct siginfo_fields64 info);
 int cell_kill(int pid, int signal);
 int cell_tkill(int tid, int signal);
 bool cell_user_signal_supported(int signal);

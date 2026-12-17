@@ -69,6 +69,7 @@ void cell_exit_group_current(int status, struct trap_frame *frame) {
     struct thread *sibling = cell_thread_slot(i);
     if (sibling != NULL && sibling != thread && sibling->domain == domain) {
       cell_trace_exit(sibling, (status & 255) << 8);
+      cell_free_signals(&sibling->queued_signals);
       cell_clear_wait(sibling);
       if (sibling->running_cpu >= 0) {
         sibling->state = THREAD_ZOMBIE;

@@ -127,6 +127,7 @@ struct thread {
   uint64_t signal_mask;
   uint8_t parent_death_signal;
   uint64_t pending_signals;
+  struct queued_signal *queued_signals;
   uint64_t sigaltstack_sp;
   uint64_t sigaltstack_size;
   uint32_t sigaltstack_flags;

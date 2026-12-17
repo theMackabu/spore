@@ -5,6 +5,7 @@
 #include "handlers.h"
 #include "proc/domain.h"
 #include "proc/memory.h"
+#include "proc/pid_namespace.h"
 #include "proc/poll.h"
 #include "proc/signal.h"
 #include "proc/thread.h"
@@ -180,4 +181,27 @@ int cell_rt_sigaction(int signal, uint64_t act_addr, uint64_t old_addr, uint64_t
     domain->signal_actions[signal].mask = ((uint64_t)act.mask[1] << 32) | act.mask[0];
   }
   return 0;
+}
+
+static int read_queued_info(uint64_t addr, int sig, struct siginfo_fields64 *out) {
+  struct siginfo64 info;
+  if (!syscall_user_readable(addr, sizeof(info)) ||
+      !vmm_copy_from_user(syscall_active_as(), &info, addr, sizeof(info))) {
+    return -EFAULT;
+  }
+  if (info.fields.si_code >= 0 || info.fields.si_code == -6) { return -EPERM; }
+  *out = info.fields;
+  out->si_signo = sig;
+  return 0;
+}
+
+int sys_sigqueueinfo(int pid, int tid, int signal, uint64_t addr) {
+  if (pid <= 0 || (unsigned)signal >= NSIG) { return -EINVAL; }
+  struct siginfo_fields64 info;
+  int rc = read_queued_info(addr, signal, &info);
+  if (rc) { return rc; }
+  struct domain *victim = cell_find_domain(pidns_global(pidns_current(), pid));
+  struct thread *t = tid ? cell_find_thread(pidns_global(pidns_current(), tid)) : NULL;
+  if (tid && !t) { return -3; }
+  return cell_send_queued(victim, t, info);
 }

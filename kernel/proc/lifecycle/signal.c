@@ -50,7 +50,7 @@ bool cell_user_signal_supported(int signal) {
   return signal == SIGHUP || signal == SIGINT || signal == SIGQUIT || signal == SIGABRT || signal == SIGKILL ||
          signal == SIGUSR1 || signal == SIGSEGV || signal == SIGUSR2 || signal == SIGPIPE || signal == SIGALRM ||
          signal == SIGTERM || signal == SIGCHLD || signal == SIGCONT || signal == SIGURG || signal == SIGWINCH ||
-         signal == SIGPWR;
+         signal == SIGPWR || (signal >= 32 && signal < NSIG);
 }
 
 static bool signal_default_ignored(int signal) {
@@ -143,6 +143,21 @@ static bool waiting_for(const struct thread *t, int signal) {
   return t->state == THREAD_BLOCKED && t->wait.reason == WAIT_SIGWAIT && (t->wait.sigwait_set & signal_bit(signal));
 }
 
+struct queued_signal {
+  struct queued_signal *next;
+  struct siginfo_fields64 info;
+};
+
+static struct object_pool signal_pool;
+
+void cell_free_signals(struct queued_signal **queue) {
+  while (*queue) {
+    struct queued_signal *item = *queue;
+    *queue = item->next;
+    pool_free(&signal_pool, item);
+  }
+}
+
 static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) {
   int signal = info.si_signo;
   if (thread == NULL || thread->domain == NULL || signal <= 0 || signal >= (int)NSIG) { return false; }
@@ -205,6 +220,35 @@ static struct thread *signal_target(struct domain *domain, int signal) {
     if (t->state == THREAD_BLOCKED && t->wait.reason == WAIT_STDIN) { break; }
   }
   return target;
+}
+
+// Store payloads separately from the readiness bits. Ordinary signals
+// coalesce, while each queued real-time signal retains its own sigval.
+int cell_post_signal(struct domain *d, struct thread *specific, struct siginfo_fields64 info) {
+  int sig = info.si_signo;
+  struct thread *t = specific ? specific : signal_target(d, sig);
+  if (t &&
+      (waiting_for(t, sig) || (!signal_is_blocked(t, sig) && t->running_cpu < 0 && t->wait.reason != WAIT_TRACE))) {
+    deliver_signal(t, info);
+    return 0;
+  }
+  uint64_t *pending = specific ? &specific->pending_signals : &d->pending_signals;
+  uint64_t bit = signal_bit(sig);
+  if (sig < 32 && (*pending & bit)) { return 0; }
+  if (!signal_pool.limit && !pool_init(&signal_pool, sizeof(struct queued_signal), MAX_THREADS * 16)) { return -11; }
+  struct queued_signal *item = pool_alloc(&signal_pool);
+  if (!item) { return -11; }
+  item->info = info;
+  struct queued_signal **link = specific ? &specific->queued_signals : &d->queued_signals;
+  while (*link && (*link)->info.si_signo <= sig) {
+    link = &(*link)->next;
+  }
+  item->next = *link;
+  *link = item;
+  *pending |= bit;
+  cell_signalfd_notify(d);
+  smp_notify();
+  return 0;
 }
 
 void cell_signal_domain(struct domain *domain, int signal, struct trap_frame *frame) {
@@ -354,7 +398,25 @@ struct siginfo_fields64 cell_pending_signal_info(struct thread *thread, int sign
   uint64_t bit = signal_bit(signal);
   struct domain *domain = thread->domain;
   struct siginfo_fields64 info = {.si_signo = signal};
-  if (thread->pending_signals & bit) {
+  bool local = (thread->pending_signals & bit) != 0;
+  struct queued_signal **link = local ? &thread->queued_signals : &domain->queued_signals;
+  while (*link && (*link)->info.si_signo < signal) {
+    link = &(*link)->next;
+  }
+  if (*link && (*link)->info.si_signo == signal) {
+    struct queued_signal *item = *link;
+    info = item->info;
+    if (consume) {
+      *link = item->next;
+      pool_free(&signal_pool, item);
+      if (!*link || (*link)->info.si_signo != signal) {
+        uint64_t *mask = local ? &thread->pending_signals : &domain->pending_signals;
+        *mask &= ~bit;
+      }
+    }
+    return info;
+  }
+  if (local) {
     if (consume) { thread->pending_signals &= ~bit; }
   } else {
     if (signal == SIGCHLD && domain->pending_child.si_signo) {
@@ -448,6 +510,24 @@ static bool may_signal(const struct domain *target, int signal) {
   return sender == target || cell_capable(CAP_KILL) || sender->uid == target->uid || sender->uid == target->saved_uid ||
          sender->euid == target->uid || sender->euid == target->saved_uid ||
          (signal == SIGCONT && sender->session_id == target->session_id);
+}
+
+int cell_send_queued(struct domain *victim, struct thread *target, struct siginfo_fields64 info) {
+  int sig = info.si_signo;
+  if ((unsigned)sig >= NSIG) { return -22; }
+  if (!victim || (target && target->domain != victim)) { return -ESRCH; }
+  if (!may_signal(victim, sig)) { return -1; }
+  if (!sig || victim->zombie) { return 0; }
+  if (pidns_init_process(victim) && victim->signal_actions[sig].handler <= 1 &&
+      !(sig == SIGKILL && pidns_active(victim) != pidns_current())) {
+    return 0;
+  }
+  if (sig == SIGKILL) { return cell_kill(pidns_self_view(victim->id), sig); }
+  if (!cell_user_signal_supported(sig)) { return -22; }
+  const struct domain *sender = cell_current_domain_internal();
+  info.sender = (struct signal_sender){pidns_local(pidns_active(victim), sender->id),
+                                       userns_visible(victim->user_ns, false, sender->uid)};
+  return cell_post_signal(victim, target, info);
 }
 
 static int send_user_signal(struct domain *victim, struct thread *thread, int signal) {

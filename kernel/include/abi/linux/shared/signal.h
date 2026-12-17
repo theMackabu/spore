@@ -16,7 +16,10 @@ struct siginfo_fields64 {
     uint64_t si_addr;
     struct signal_sender sender;
   };
-  int32_t child_status;
+  union {
+    int32_t child_status;
+    uint64_t value;
+  };
 };
 
 struct siginfo64 {

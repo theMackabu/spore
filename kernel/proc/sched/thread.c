@@ -107,6 +107,7 @@ void cell_release_thread(struct thread *thread) {
   struct domain *domain = thread->domain;
   cell_pidfd_thread_exit(domain, thread->tid);
   if (domain->refcount > 0) { --domain->refcount; }
+  cell_free_signals(&thread->queued_signals);
   cell_clear_wait(thread);
   pidns_drop_id(thread->pid_entry);
   thread->pid_entry = NULL;

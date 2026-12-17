@@ -23,6 +23,7 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
       } else {
         cell_trace_exit(thread, 0);
       }
+      cell_free_signals(&thread->queued_signals);
       cell_clear_wait(thread);
       pidns_drop_id(thread->pid_entry);
       thread->pid_entry = NULL;

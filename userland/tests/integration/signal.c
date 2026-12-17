@@ -523,6 +523,32 @@ static void *wait_for_usr1(void *arg) {
   return (void *)(intptr_t)(received == SIGUSR1 && info.si_signo == SIGUSR1);
 }
 
+static int queued_signals(void) {
+  sigset_t set, old;
+  sigemptyset(&set);
+  sigaddset(&set, SIGRTMIN);
+  sigaddset(&set, SIGUSR1);
+  if (sigprocmask(SIG_BLOCK, &set, &old)) { return 0; }
+  int fd = signalfd(-1, &set, SFD_NONBLOCK);
+  int ok = fd >= 0;
+  for (int i = 1; i <= 2; ++i) {
+    union sigval value = {.sival_int = i};
+    ok = ok && !sigqueue(getpid(), SIGRTMIN, value) && !sigqueue(getpid(), SIGUSR1, value);
+  }
+  siginfo_t info;
+  struct timespec zero = {0};
+  ok = ok && sigtimedwait(&set, &info, &zero) == SIGUSR1 && info.si_code == SI_QUEUE && info.si_pid == getpid() &&
+       info.si_value.sival_int == 1;
+  struct signalfd_siginfo msgs[2];
+  ok = ok && read(fd, msgs, sizeof(msgs)) == sizeof(msgs) && msgs[0].ssi_signo == (unsigned)SIGRTMIN &&
+       msgs[0].ssi_int == 1 && msgs[1].ssi_int == 2 && read(fd, msgs, sizeof(msgs)) < 0 && errno == EAGAIN;
+  while (sigtimedwait(&set, &info, &zero) > 0) {}
+  if (fd >= 0) { close(fd); }
+  sigprocmask(SIG_SETMASK, &old, NULL);
+  printf("[spore] sigqueue payloads, coalescing and FIFO delivery: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static int timed_wait_signal(void) {
   sigset_t set, old;
   sigemptyset(&set);
@@ -539,8 +565,8 @@ static int timed_wait_signal(void) {
   int status;
   pthread_t waiter;
   void *received = NULL;
-  ok = ok && child > 0 && !pthread_create(&waiter, NULL, wait_for_usr1, &set) &&
-       !pthread_join(waiter, &received) && (intptr_t)received;
+  ok = ok && child > 0 && !pthread_create(&waiter, NULL, wait_for_usr1, &set) && !pthread_join(waiter, &received) &&
+       (intptr_t)received;
   if (child > 0) { ok &= waitpid(child, &status, 0) == child && !status; }
   sigprocmask(SIG_SETMASK, &old, NULL);
   printf("[spore] signal wait timeout and delivery to a worker thread: %s\n", ok ? "PASS" : "FAIL");
@@ -549,10 +575,10 @@ static int timed_wait_signal(void) {
 
 int integration_signal_suite(void) {
   struct timespec timeout = {.tv_sec = 1};
-  return timed_wait_signal() && signalfd_child_exit() && parent_death_notification() && child_signal_notification() &&
-         vector_probe_fallback() && absolute_sleep_regression() && interval_timer_regression() &&
-         signal_mask_regression() && temporary_mask_regression() && thread_signal_suspend() &&
-         signal_altstack_regression() && signal_interrupted_read_regression() && signal_restart_read_regression() &&
-         signal_restart_futex_regression(&timeout) && signal_restart_futex_regression(NULL) &&
-         signal_nested_regression();
+  return queued_signals() && timed_wait_signal() && signalfd_child_exit() && parent_death_notification() &&
+         child_signal_notification() && vector_probe_fallback() && absolute_sleep_regression() &&
+         interval_timer_regression() && signal_mask_regression() && temporary_mask_regression() &&
+         thread_signal_suspend() && signal_altstack_regression() && signal_interrupted_read_regression() &&
+         signal_restart_read_regression() && signal_restart_futex_regression(&timeout) &&
+         signal_restart_futex_regression(NULL) && signal_nested_regression();
 }

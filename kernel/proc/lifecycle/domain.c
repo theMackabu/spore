@@ -156,6 +156,7 @@ void cell_destroy_domain(struct domain *domain) {
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *thread = cell_thread_slot(i);
     if (thread != NULL && thread->domain == domain) {
+      cell_free_signals(&thread->queued_signals);
       cell_trace_unlink(thread);
       cell_clear_wait(thread);
       pidns_drop_id(thread->pid_entry);
@@ -165,6 +166,7 @@ void cell_destroy_domain(struct domain *domain) {
       thread->domain = NULL;
     }
   }
+  cell_free_signals(&domain->queued_signals);
   cell_free_parent_notifications(domain);
   cell_close_all_fds(domain);
   cell_mm_release(domain->mm);

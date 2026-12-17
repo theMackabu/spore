@@ -28,3 +28,4 @@ int64_t sys_rt_sigtimedwait(struct trap_frame *frame, uint64_t set, uint64_t inf
 int64_t sys_rt_sigsuspend(struct trap_frame *frame, uint64_t set, uint64_t size);
 int64_t sys_rt_sigprocmask(struct trap_frame *frame, uint64_t how, uint64_t set, uint64_t oldset, uint64_t sigsetsize);
 int64_t sys_getcpu(uint64_t cpu_addr, uint64_t node_addr);
+int sys_sigqueueinfo(int pid, int tid, int signal, uint64_t addr);

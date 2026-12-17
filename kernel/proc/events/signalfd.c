@@ -15,7 +15,9 @@ struct signalfd_info {
   int32_t fd;
   uint32_t tid, band, overrun, trapno;
   int32_t status;
-  uint8_t rest[84];
+  int32_t integer;
+  uint64_t pointer;
+  uint8_t rest[72];
 };
 static_assert(sizeof(struct signalfd_info) == 128);
 
@@ -63,7 +65,10 @@ static int64_t read_pending(struct thread *t, struct open_file *file, uint64_t a
                                    .code = info.si_code,
                                    .pid = info.sender.pid,
                                    .uid = info.sender.uid,
-                                   .status = info.child_status};
+                                   .error = info.si_errno,
+                                   .status = info.si_code > 0 ? info.child_status : 0,
+                                   .integer = info.si_code < 0 ? (int32_t)info.value : 0,
+                                   .pointer = info.si_code < 0 ? info.value : 0};
     if (addr + copied < addr ||
         !cell_domain_ensure_user_range(t->domain, addr + copied, sizeof(record), VMM_ACCESS_WRITE) ||
         !vmm_copy_to_user(cell_domain_as(t->domain), addr + copied, &record, sizeof(record))) {
