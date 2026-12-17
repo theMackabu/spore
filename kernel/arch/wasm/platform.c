@@ -55,6 +55,7 @@ HOST("finish") [[noreturn]] void host_finish(int, unsigned, uint64_t, const char
 static struct {
   struct thread *thread;
   bool idle;
+  enum vmm_access last_access;
 } cpus[SPORE_BOOT_CPU_MAX];
 static uint32_t cpu_id, cpu_count;
 static uint8_t output[4096];
@@ -382,6 +383,7 @@ void *wasm_lookup_page(uint64_t page, enum vmm_access access) {
 
 static bool entered;
 void *wasm_translate(uint64_t page, enum vmm_access access) {
+  cpus[cpu_id].last_access = access;
   struct user_address_space *as = cell_current_as();
   if (page >= USER_VA_LIMIT || !cell_domain_ensure_user_range(cpus[cpu_id].thread->domain, page, 1, access)) {
     return NULL;
@@ -418,6 +420,10 @@ bool wasm_syscall(struct trap_frame *f, struct arch_thread_context *context) {
 bool wasm_exception(struct trap_frame *f, struct arch_thread_context *context, int signal, uint64_t address,
                     const char *message, size_t len) {
   active_context = context;
+  if (signal == 11 && cell_userfault(f, address, cpus[cpu_id].last_access)) {
+    active_context = NULL;
+    return cpus[cpu_id].idle;
+  }
   fault_pc = f->elr_el1;
   fault_text = message;
   fault_len = len;

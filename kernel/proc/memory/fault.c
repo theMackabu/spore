@@ -111,7 +111,7 @@ bool cell_domain_ensure_user_range(struct domain *domain, uint64_t va, size_t le
       struct vma grown;
       const struct vma *vma = vma_lookup(vmas, page);
       if (vma == NULL && vma_grow_down(vmas, page, MAP_GROWSDOWN, &grown)) { vma = &grown; }
-      if (!vma || (vma->type != VMA_ANON && vma->type != VMA_STACK && vma->type != VMA_FILE) ||
+      if (!vma || vma->uffd || (vma->type != VMA_ANON && vma->type != VMA_STACK && vma->type != VMA_FILE) ||
           !access_allowed(vma, access)) {
         return false;
       }

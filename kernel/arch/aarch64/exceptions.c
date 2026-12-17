@@ -71,6 +71,12 @@ static void lower_sync(struct trap_frame *frame) {
     uint64_t iss = frame->esr_el1 & 0x1ffffff;
     uint64_t dfsc = iss & 0x3f;
     bool write = (iss & (1u << 6)) != 0;
+    if ((ec == 0x20 || ec == 0x24) && dfsc >= 4 && dfsc <= 7 &&
+        cell_userfault(frame, far,
+                       ec == 0x20 ? VMM_ACCESS_EXEC
+                       : write    ? VMM_ACCESS_WRITE
+                                  : VMM_ACCESS_READ))
+      return;
     if (ec == 0x20 && dfsc >= 0x04 && dfsc <= 0x07 && cell_handle_translation_fault(far, VMM_ACCESS_EXEC)) {
       app_instruction_fetched(frame->elr_el1);
       return;

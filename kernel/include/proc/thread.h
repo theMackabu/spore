@@ -44,6 +44,7 @@ enum wait_reason {
   WAIT_SIGWAIT,
   WAIT_URING,
   WAIT_KMSG,
+  WAIT_USERFAULT,
   WAIT_MSG,
   WAIT_SEM,
   WAIT_TRACE,
@@ -89,6 +90,11 @@ struct thread_wait {
     };
     struct {
       uint64_t sigwait_set, sigwait_info;
+    };
+    struct {
+      struct userfault *fault_ctx;
+      uint64_t fault_addr;
+      bool fault_write, fault_read;
     };
     struct sem_request *sem;
     bool fifo_cloexec;

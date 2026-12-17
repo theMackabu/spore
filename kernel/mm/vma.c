@@ -10,7 +10,7 @@
 constexpr size_t VMAS_PER_CHUNK = PAGE_SIZE / sizeof(struct vma);
 
 static bool compatible(const struct vma *a, const struct vma *b) {
-  if (a->lock != b->lock || a->prot != b->prot || a->flags != b->flags || a->type != b->type ||
+  if (a->uffd != b->uffd || a->lock != b->lock || a->prot != b->prot || a->flags != b->flags || a->type != b->type ||
       a->shared_may_write != b->shared_may_write) {
     return false;
   }
@@ -275,7 +275,11 @@ static void merge_mappings(struct vma_list *list, size_t first, size_t end) {
   trim_chunks(list);
 }
 
-static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, int lock) {
+// Negative selectors update a different property while preserving the rest
+// of each split mapping.
+enum { CHANGE_UFFD = -2, CHANGE_PROTECTION = -1 };
+static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot, int lock,
+                         struct userfault *ctx) {
   if (start >= end) { return false; }
   size_t first = vma_first_ending_after(list, start);
   size_t last = first;
@@ -284,7 +288,7 @@ static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, ui
   while (last < list->count) {
     const struct vma *vma = slot_at(list, last);
     if (vma->start >= end) { break; }
-    if (lock >= 0 ? vma->lock == lock : vma->prot == prot) {
+    if (lock == CHANGE_UFFD ? vma->uffd == ctx : lock >= 0 ? vma->lock == lock : vma->prot == prot) {
       ++last;
       continue;
     }
@@ -301,7 +305,7 @@ static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, ui
   while (i < list->count) {
     struct vma old = *slot_at(list, i);
     if (old.start >= end) { break; }
-    if (old.end <= start || (lock >= 0 ? old.lock == lock : old.prot == prot)) {
+    if (old.end <= start || (lock == CHANGE_UFFD ? old.uffd == ctx : lock >= 0 ? old.lock == lock : old.prot == prot)) {
       ++i;
       continue;
     }
@@ -313,7 +317,9 @@ static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, ui
       struct vma part = old;
       part.start = mid_start;
       part.end = mid_end;
-      if (lock >= 0) {
+      if (lock == CHANGE_UFFD) {
+        part.uffd = ctx;
+      } else if (lock >= 0) {
         part.lock = lock;
       } else {
         part.prot = prot;
@@ -322,7 +328,9 @@ static bool change_range(struct vma_list *list, uint64_t start, uint64_t end, ui
       insert_slot(list, middle, &part);
     } else {
       slot_at(list, i)->end = mid_end;
-      if (lock >= 0) {
+      if (lock == CHANGE_UFFD) {
+        slot_at(list, i)->uffd = ctx;
+      } else if (lock >= 0) {
         slot_at(list, i)->lock = lock;
       } else {
         slot_at(list, i)->prot = prot;
@@ -368,11 +376,11 @@ bool vma_grow_down(struct vma_list *list, uint64_t page, uint32_t required_flags
 }
 
 bool vma_protect(struct vma_list *list, uint64_t start, uint64_t end, uint32_t prot) {
-  return change_range(list, start, end, prot, -1);
+  return change_range(list, start, end, prot, CHANGE_PROTECTION, NULL);
 }
 
 bool vma_set_lock(struct vma_list *list, uint64_t start, uint64_t end, uint8_t mode) {
-  return change_range(list, start, end, 0, mode);
+  return change_range(list, start, end, 0, mode, NULL);
 }
 
 uint64_t vma_locked_bytes(const struct vma_list *list) {
@@ -390,6 +398,7 @@ bool vma_clone(struct vma_list *dst, const struct vma_list *src) {
   for (size_t i = 0; i < src->count; ++i) {
     struct vma copy = *slot_at(src, i);
     copy.lock = 0;
+    copy.uffd = NULL;
     if (!insert_slot(dst, i, &copy)) {
       vma_list_destroy(dst);
       return false;
@@ -414,4 +423,13 @@ uint64_t vma_virtual_pages(const struct vma_list *list) {
 void vma_mark_sysv(struct vma_list *list, uint64_t addr) {
   size_t i = vma_first_ending_after(list, addr);
   if (i < list->count) slot_at(list, i)->sysv = true;
+}
+
+bool vma_set_uffd(struct vma_list *list, uint64_t start, uint64_t end, struct userfault *ctx) {
+  return change_range(list, start, end, 0, CHANGE_UFFD, ctx);
+}
+void vma_drop_uffd(struct vma_list *list, struct userfault *ctx) {
+  for (size_t i = 0; i < list->count; i++)
+    if (slot_at(list, i)->uffd == ctx) slot_at(list, i)->uffd = NULL;
+  if (list->count) merge_mappings(list, 0, list->count);
 }

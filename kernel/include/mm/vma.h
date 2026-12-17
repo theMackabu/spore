@@ -22,6 +22,7 @@ struct vma {
   enum vma_type type;
   bool shared_may_write;
   bool sysv;
+  struct userfault *uffd;
   uint8_t lock;
   struct vfs_node file_node;
   uint64_t file_start;
@@ -63,3 +64,6 @@ bool vma_set_lock(struct vma_list *list, uint64_t start, uint64_t end, uint8_t m
 uint64_t vma_locked_bytes(const struct vma_list *list);
 
 void vma_mark_sysv(struct vma_list *list, uint64_t addr);
+
+bool vma_set_uffd(struct vma_list *list, uint64_t start, uint64_t end, struct userfault *ctx);
+void vma_drop_uffd(struct vma_list *list, struct userfault *ctx);

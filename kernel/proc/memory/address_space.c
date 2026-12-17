@@ -58,6 +58,7 @@ void cell_mm_release(struct process_mm *mm) {
   --mm->refcount;
   if (mm->refcount != 0) { return; }
   (void)cell_flush_shared_file_vmas(mm, 0, UINT64_MAX);
+  cell_userfault_release(mm);
   vmm_destroy(&mm->as);
   vma_list_destroy(&mm->vmas);
   pool_free(&process_mms, mm);

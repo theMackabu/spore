@@ -187,7 +187,10 @@ static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) 
 
   uint64_t handler_mask = thread->signal_mask;
   if (thread->state == THREAD_BLOCKED) {
-    if ((action->flags & SA_RESTART) && wait_is_restartable(&thread->wait) && arch_restart_syscall(&thread->tf)) {
+    if (thread->wait.reason == WAIT_USERFAULT) {
+      cell_resume_wait(thread);
+    } else if ((action->flags & SA_RESTART) && wait_is_restartable(&thread->wait) &&
+               arch_restart_syscall(&thread->tf)) {
       cell_resume_wait(thread);
     } else {
       int64_t result = -EINTR;

@@ -8,10 +8,12 @@
 #include <stdint.h>
 
 struct domain;
+struct trap_frame;
 
 struct process_mm {
   uint16_t refcount;
   uint8_t future_lock;
+  struct userfault *uffds;
   struct user_address_space as;
   struct vma_list vmas;
 };
@@ -54,3 +56,7 @@ uint64_t cell_fault_count(bool major);
 bool cell_memory_accounting(const struct domain *domain, struct cell_memory_accounting *out);
 
 struct user_address_space *cell_current_as(void);
+
+bool cell_userfault(struct trap_frame *frame, uint64_t address, enum vmm_access access);
+void cell_userfault_unmap(struct process_mm *mm, uint64_t start, uint64_t end);
+void cell_userfault_release(struct process_mm *mm);

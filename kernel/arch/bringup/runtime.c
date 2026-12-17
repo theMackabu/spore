@@ -52,6 +52,7 @@ void serial_get_winsize(uint16_t *rows, uint16_t *cols) {
 
 static void resolve_page_fault(struct trap_frame *f, uint64_t address, enum vmm_access access) {
   bool mapped = vmm_is_mapped(cell_current_as(), address);
+  if (!mapped && cell_userfault(f, address, access)) return;
   if (!mapped && cell_handle_translation_fault(address, access)) {
     if (access == VMM_ACCESS_EXEC) { app_instruction_fetched(address); }
     return;

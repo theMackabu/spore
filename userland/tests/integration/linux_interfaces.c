@@ -9,8 +9,10 @@
 #include <linux/rtnetlink.h>
 #include <linux/sock_diag.h>
 #include <linux/sockios.h>
+#include <linux/userfaultfd.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <string.h>
@@ -375,6 +377,44 @@ static int pidfds(void) {
   return ok;
 }
 
+static void *fault_worker(void *arg) {
+  volatile unsigned char *p = arg;
+  if (p[23] != 97) return (void *)1;
+  p[4096] = 76;
+  return NULL;
+}
+static int user_faults(void) {
+  int fd = syscall(SYS_userfaultfd, O_CLOEXEC | O_NONBLOCK | UFFD_USER_MODE_ONLY);
+  unsigned char *base = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (fd < 0 || base == MAP_FAILED) return 0;
+  struct uffdio_api api = {.api = UFFD_API};
+  struct uffdio_register reg = {.range = {(uintptr_t)base, 8192}, .mode = UFFDIO_REGISTER_MODE_MISSING};
+  static char source[4096];
+  source[23] = 97;
+  struct uffdio_copy cp = {.dst = (uintptr_t)base, .src = (uintptr_t)source, .len = 4096};
+  struct uffdio_zeropage zero = {.range = {(uintptr_t)(base + 4096), 4096}};
+  struct uffd_msg msg;
+  struct pollfd p = {.fd = fd, .events = POLLIN};
+  pthread_t t;
+  int ok = !ioctl(fd, UFFDIO_API, &api) && !ioctl(fd, UFFDIO_REGISTER, &reg) && read(fd, &msg, sizeof(msg)) < 0 &&
+           errno == EAGAIN && !pthread_create(&t, NULL, fault_worker, base);
+  int started = ok;
+  ok = ok && poll(&p, 1, 2000) == 1 && read(fd, &msg, sizeof(msg)) == sizeof(msg) &&
+       msg.event == UFFD_EVENT_PAGEFAULT && msg.arg.pagefault.address == (uintptr_t)base && !msg.arg.pagefault.flags &&
+       !ioctl(fd, UFFDIO_COPY, &cp) && cp.copy == 4096 && poll(&p, 1, 2000) == 1 &&
+       read(fd, &msg, sizeof(msg)) == sizeof(msg) && msg.arg.pagefault.address == (uintptr_t)(base + 4096) &&
+       (msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) && !ioctl(fd, UFFDIO_ZEROPAGE, &zero) &&
+       zero.zeropage == 4096;
+  if (ioctl(fd, UFFDIO_UNREGISTER, &reg.range)) ok = 0;
+  close(fd);
+  void *result = NULL;
+  if (started) pthread_join(t, &result);
+  ok = ok && !result && base[4096] == 76 && base[4097] == 0;
+  printf("[spore] userfaultfd copy and zero on missing pages: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  munmap(base, 8192);
+  return ok;
+}
+
 static int data_maps(void) {
   int ok = 1;
   for (unsigned type = BPF_MAP_TYPE_HASH; type <= BPF_MAP_TYPE_ARRAY; type++) {
@@ -481,5 +521,6 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return data_maps() && software_events() && process_vectors() && pidfds() && kernel_log() && a && b && c && d;
+  return user_faults() && data_maps() && software_events() && process_vectors() && pidfds() && kernel_log() && a && b &&
+         c && d;
 }

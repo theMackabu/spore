@@ -95,6 +95,7 @@ bool cell_remove_vma(uint64_t start, uint64_t end) {
   if (as == NULL || vmas == NULL) { return false; }
   if (domain->mm != NULL && !cell_flush_shared_file_vmas(domain->mm, start, end)) { return false; }
   if (!vma_remove(vmas, start, end)) { return false; }
+  if (domain->mm->uffds) cell_userfault_unmap(domain->mm, start, end);
   vmm_unmap_range(as, start, end);
   return true;
 }

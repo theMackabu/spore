@@ -203,7 +203,7 @@ int64_t cell_fd_read(int fd, uint64_t buf, uint64_t len, struct trap_frame *fram
   struct domain *domain = cell_current_domain_internal();
   struct open_file *file = cell_file_at(domain, fd);
   if (file == NULL) { return -9; }
-  if (file->type == OPEN_ANON) return file->anon.ops->read ? file->anon.ops->read(file, buf, len, frame) : -EINVAL;
+  if (file->type == OPEN_ANON) return file->anon.ops->read ? file->anon.ops->read(fd, file, buf, len, frame) : -EINVAL;
   if (file->type == OPEN_PIDFD) { return -EINVAL; }
   if (file->type == OPEN_TIMERFD) { return cell_timerfd_read(fd, file, buf, len, frame); }
   if (file->type == OPEN_SIGNALFD) { return cell_signalfd_read(cell_current_thread_internal(), file, buf, len, frame); }

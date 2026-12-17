@@ -297,6 +297,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_MQ_TIMEDRECEIVE] = &&l_mq_timedreceive,
     [SYS_MQ_NOTIFY] = &&l_mq_notify,
     [SYS_MQ_GETSETATTR] = &&l_mq_getsetattr,
+    [SYS_USERFAULTFD] = &&l_userfaultfd,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -856,6 +857,8 @@ l_mq_notify:
   return sys_mq_notify(a0, a1);
 l_mq_getsetattr:
   return sys_mq_attr(a0, a1, a2);
+l_userfaultfd:
+  return sys_userfaultfd(a0);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

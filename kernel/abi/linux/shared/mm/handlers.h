@@ -1,7 +1,5 @@
 #pragma once
 #include <stdbool.h>
-
-#include <stdbool.h>
 #include <stdint.h>
 
 int64_t sys_brk(uint64_t requested);
@@ -17,3 +15,4 @@ int sys_mlockall(unsigned flags, bool unlock);
 
 struct vfs_node;
 int64_t linux_map_segment(uint64_t addr, uint64_t size, bool writable, bool replace, const struct vfs_node *node);
+int sys_userfaultfd(unsigned flags);

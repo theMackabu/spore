@@ -78,6 +78,7 @@ static int lock_pages(uint64_t start, uint64_t end, unsigned mode, bool all) {
   for (size_t i = first; i < list->count; ++i) {
     const struct vma *v = vma_at(list, i);
     if (v->start >= end) { break; }
+    if (mode && v->uffd) return -22;
     if (!all && covered < v->start) { return -ENOMEM; }
     uint64_t lo = v->start > start ? v->start : start;
     covered = v->end < end ? v->end : end;
@@ -316,6 +317,7 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
   struct vma old_vma;
   if (!cell_vma_lookup_range(old_addr, old_end, &old_vma)) { return -(int64_t)EFAULT; }
 
+  if (old_vma.uffd) return -22;
   if (old_vma.lock && new_size > old_size) { return -11; }
   if (old_vma.type == VMA_RING && new_size > old_size) { return -EINVAL; }
   if (old_vma.type == VMA_STACK && new_size > old_size && (flags & (MREMAP_MAYMOVE | MREMAP_FIXED)) == 0) {
@@ -382,6 +384,7 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
   if ((flags & MREMAP_FIXED) && !cell_remove_vma(new_start, new_end)) { return -ENOMEM; }
   if (cell_vma_overlaps(new_start, new_end)) { return -(int64_t)ENOMEM; }
   if (!add_mremap_vma(new_start, new_end, &old_vma, file_start, file_size)) { return -ENOMEM; }
+  if (old_vma.uffd) return -22;
   if (old_vma.lock &&
       !vma_set_lock(cell_domain_vmas(cell_current_domain_internal()), new_start, new_end, old_vma.lock)) {
     cell_remove_vma(new_start, new_end);

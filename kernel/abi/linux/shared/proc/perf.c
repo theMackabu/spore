@@ -73,7 +73,8 @@ static void release(void *state) {
   table_free(c, 1, sizeof(*c));
 }
 
-static int64_t perf_read(struct open_file *f, uint64_t buf, uint64_t len, struct trap_frame *frame) {
+static int64_t perf_read(int fd, struct open_file *f, uint64_t buf, uint64_t len, struct trap_frame *frame) {
+  (void)fd;
   (void)frame;
   struct perf_counter *c = f->anon.state;
   struct thread *t = c->tid ? cell_find_thread(c->tid) : NULL;
