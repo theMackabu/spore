@@ -143,6 +143,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
   kmemcpy(dst->groups, src->groups, src->group_count * sizeof(src->groups[0]));
   dst->pgrp_id = src->pgrp_id;
   dst->session_id = src->session_id;
+  dst->controlling_tty = src->controlling_tty;
   kmemcpy(dst->signal_actions, src->signal_actions, sizeof(dst->signal_actions));
   dst->start_ticks = cell_uptime_ticks();
   dst->cpu_ticks = 0;
@@ -288,6 +289,7 @@ int cell_setsid_current(void) {
   domain->pgrp_entry = pidns_hold_id(pidns_current(), domain->id);
   domain->session_entry = pidns_hold_id(pidns_current(), domain->id);
   domain->session_id = domain->id;
+  domain->controlling_tty = 0;
   domain->pgrp_id = domain->id;
   return pidns_self_view(domain->session_id);
 }

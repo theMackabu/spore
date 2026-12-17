@@ -237,7 +237,12 @@ int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg) {
              ? 0
              : -(int64_t)EFAULT;
   }
-  if (req == TIOCNOTTY || req == TIOCPKT) { return require_tty_fd(fd); }
+  if (req == TIOCPKT) { return require_tty_fd(fd); }
+  if (req == TIOCNOTTY) {
+    int64_t rc = require_tty_fd(fd);
+    if (!rc) { cell_current_domain_internal()->controlling_tty = 0; }
+    return rc;
+  }
   if (req == TCFLSH) {
     int64_t rc = require_tty_fd(fd);
     if (rc) { return rc; }
@@ -262,6 +267,9 @@ int64_t sys_ioctl(uint64_t fd, uint64_t request, uint64_t arg) {
     if (file != NULL && file->type == OPEN_PTY && domain != NULL && domain->pgrp_id > 0) {
       int rc = cell_pty_set_foreground_pgrp(file, domain->pgrp_id);
       if (rc < 0) { return rc; }
+      domain->controlling_tty = file->pty_id + 1;
+    } else if (domain) {
+      domain->controlling_tty = -1;
     }
     return 0;
   }

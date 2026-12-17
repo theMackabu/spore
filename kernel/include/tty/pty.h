@@ -19,6 +19,7 @@ bool cell_pty_file_hup(const struct open_file *file);
 uint64_t cell_pty_read_available(const struct open_file *file);
 void cell_pty_flush(struct open_file *file, bool input, bool output);
 uint64_t cell_pty_write_pending(const struct open_file *file);
+int cell_pty_stat(unsigned slot, int *foreground);
 int cell_pty_id(const struct open_file *file);
 bool cell_pty_is_master(const struct open_file *file);
 bool cell_pty_unlocked(const struct open_file *file);

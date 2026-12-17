@@ -23,6 +23,7 @@ struct domain {
   int parent_tid;
   int pgrp_id;
   int session_id;
+  int controlling_tty; // 0 detached, -1 console, positive PTY slot plus one
   uint16_t refcount;
   uint16_t umask;
   bool used;

@@ -74,6 +74,7 @@ bool cell_create_init(const struct init_program *program, struct user_address_sp
   domain->parent_id = 0;
   domain->pgrp_id = domain->id;
   domain->session_id = domain->id;
+  domain->controlling_tty = -1;
   (void)cell_tty_set_foreground_pgrp(domain->pgrp_id);
   cell_set_domain_identity(domain, program->path, program->argv, program->argc);
   copy_cstr(domain->cwd, sizeof(domain->cwd), program->cwd);

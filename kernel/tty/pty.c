@@ -261,7 +261,8 @@ static int cell_pty_open_slave(int id, uint32_t flags, const char *path) {
   if (!ptys[id].unlocked) { return -EIO; }
   ++ptys[id].slave_refs;
   int fd = install_pty_fd(domain, id, false, flags, path);
-  if (fd < 0) { --ptys[id].slave_refs;
+  if (fd < 0) {
+    --ptys[id].slave_refs;
   } else {
     ptys[id].slave_closed = false;
   }
@@ -296,8 +297,12 @@ void cell_pty_release_file(struct open_file *file) {
   struct pty *pty = pty_for_file(file);
   if (pty == NULL) { return; }
   if (file->pty_master) {
-    if (pty->master_refs > 0 && !--pty->master_refs && pty->instance) {
-      ramfs_remove(pty->instance, 0, pty->slave_path);
+    if (pty->master_refs > 0 && !--pty->master_refs) {
+      for (size_t i = 0; i < cell_domain_slot_limit(); ++i) {
+        struct domain *d = cell_domain_slot(i);
+        if (d->used && d->controlling_tty == file->pty_id + 1) { d->controlling_tty = 0; }
+      }
+      if (pty->instance) { ramfs_remove(pty->instance, 0, pty->slave_path); }
     }
   } else if (pty->slave_refs > 0) {
     pty->slave_closed = --pty->slave_refs == 0;
@@ -358,6 +363,12 @@ uint64_t cell_pty_write_pending(const struct open_file *file) {
   if (pty == NULL) { return 0; }
   const struct pty_ring *ring = file->pty_master ? &pty->to_slave : &pty->to_master;
   return ring->len;
+}
+
+int cell_pty_stat(unsigned slot, int *foreground) {
+  if (slot >= CELL_PTY_CAP || !ptys[slot].used) { return 0; }
+  *foreground = ptys[slot].foreground_pgrp;
+  return (136 << 8) | ptys[slot].number;
 }
 
 int cell_pty_id(const struct open_file *file) {

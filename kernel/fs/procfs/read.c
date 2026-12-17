@@ -16,6 +16,8 @@
 #include "proc/thread.h"
 #include "proc/user_namespace.h"
 #include "text.h"
+#include "tty/pty.h"
+#include "tty/tty.h"
 
 #include <stddef.h>
 
@@ -281,7 +283,22 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   proc_append_u64(dst, cap, &len, pidns_local(task->view, domain->pgrp_id));
   proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, pidns_local(task->view, domain->session_id));
-  proc_append_str(dst, cap, &len, " 0 0 0 ");
+  int tty = 0, fg = 0;
+  if (domain->controlling_tty < 0) {
+    tty = (4 << 8) | 64;
+    fg = cell_tty_foreground_pgrp();
+  } else if (domain->controlling_tty) {
+    tty = cell_pty_stat(domain->controlling_tty - 1, &fg);
+  }
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, tty);
+  proc_append_char(dst, cap, &len, ' ');
+  if (fg) {
+    proc_append_u64(dst, cap, &len, pidns_local(task->view, fg));
+  } else {
+    proc_append_str(dst, cap, &len, "-1");
+  }
+  proc_append_str(dst, cap, &len, " 0 ");
   proc_append_u64(dst, cap, &len, mem.minor_faults);
   proc_append_str(dst, cap, &len, " 0 ");
   proc_append_u64(dst, cap, &len, mem.major_faults);

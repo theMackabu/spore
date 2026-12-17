@@ -101,7 +101,7 @@ static uint64_t ramfs_device_rdev(const struct ramfs_node *node) {
   case RAMFS_DEV_CONSOLE:
     return make_rdev(5, 1);
   case RAMFS_DEV_TTY:
-    return make_rdev(5, 0);
+    return str_eq(node->name, "ttyS0") ? make_rdev(4, 64) : make_rdev(5, 0);
   case RAMFS_DEV_PTMX:
     return make_rdev(5, 2);
   case RAMFS_DEV_PTS: {
