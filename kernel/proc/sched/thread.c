@@ -98,6 +98,8 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader) {
       threads[i].domain = domain;
       const struct thread *parent = cell_current_thread_internal();
       threads[i].affinity = parent ? parent->affinity : UINT64_MAX;
+      threads[i].nice = parent ? parent->nice : 0;
+      threads[i].sched_credit = 39;
       threads[i].fsuid = parent ? parent->fsuid : domain->euid;
       threads[i].fsgid = parent ? parent->fsgid : domain->egid;
       threads[i].capabilities = parent ? parent->capabilities : cell_initial_caps();
@@ -225,7 +227,7 @@ static void schedule(struct trap_frame *frame, bool saved) {
   struct domain *old_domain = current_thread == NULL ? NULL : current_thread->domain;
   size_t start = current_thread == NULL ? 0 : (size_t)(current_thread - threads) + 1;
   for (;;) {
-    bool pending = false;
+    bool pending = false, eligible = false;
     size_t slot = start;
     for (size_t n = 0; n < thread_slot_limit; ++n) {
       if (slot >= thread_slot_limit) { slot = 0; }
@@ -237,6 +239,12 @@ static void schedule(struct trap_frame *frame, bool saved) {
         pending = true;
         continue;
       }
+      // Accumulate one to forty shares per round. Even the lowest
+      // priority receives a quantum when competing for a single CPU.
+      eligible = true;
+      candidate->sched_credit += 20 - candidate->nice;
+      if (candidate->sched_credit < 40) { continue; }
+      candidate->sched_credit -= 40;
       if (candidate == current_thread && candidate->running_cpu == (int)cpu && !saved) { return; }
       if (!saved) { cell_save_current(frame); }
       if (current_thread != NULL && current_thread->running_cpu == (int)cpu) { current_thread->running_cpu = -1; }
@@ -248,6 +256,7 @@ static void schedule(struct trap_frame *frame, bool saved) {
       restore_thread(candidate, frame);
       return;
     }
+    if (eligible) { continue; }
     if (!pending) { break; }
     if (!saved) {
       cell_save_current(frame);

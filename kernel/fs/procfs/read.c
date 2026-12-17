@@ -405,7 +405,13 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   proc_append_u64(dst, cap, &len, domain->children_usage.user_us / 10000);
   proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, domain->children_usage.system_us / 10000);
-  proc_append_str(dst, cap, &len, " 20 0 ");
+  int nice = thread ? thread->nice : 0;
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, 20 + nice);
+  proc_append_char(dst, cap, &len, ' ');
+  if (nice < 0) { proc_append_char(dst, cap, &len, '-'); }
+  proc_append_u64(dst, cap, &len, nice < 0 ? -nice : nice);
+  proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, domain->refcount);
   proc_append_str(dst, cap, &len, " 0 ");
   proc_append_u64(dst, cap, &len, start_time);

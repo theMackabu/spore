@@ -169,6 +169,8 @@ userland/prebuilt/groups /bin/groups
 userland/prebuilt/kill /bin/kill
 userland/prebuilt/du /bin/du
 userland/prebuilt/taskset /usr/bin/taskset
+userland/prebuilt/nice /usr/bin/nice
+userland/prebuilt/renice /usr/bin/renice
 userland/prebuilt/hexdump /bin/hexdump
 userland/prebuilt/xxd /bin/xxd
 userland/prebuilt/base64 /bin/base64

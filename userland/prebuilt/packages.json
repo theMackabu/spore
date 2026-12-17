@@ -32,6 +32,7 @@
         "./usr/bin/mkfifo",
         "./usr/bin/mktemp",
         "./usr/bin/mv",
+        "./usr/bin/nice",
         "./usr/bin/printenv",
         "./usr/bin/printf",
         "./usr/bin/pwd",
@@ -472,6 +473,7 @@
       "url": "https://repo-default.voidlinux.org/current/aarch64/util-linux-2.41.4_1.aarch64-musl.xbps",
       "sha256": "ec6e9d54a7f9325d892721754a0a5346318d11f36fe1cf9eaf44770254f80680",
       "files": [
+        "./usr/bin/renice",
         "./usr/bin/taskset",
         "./usr/bin/hexdump",
         "./usr/bin/more",

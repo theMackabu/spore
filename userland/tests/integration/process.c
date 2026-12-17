@@ -206,9 +206,26 @@ static int cpu_affinity(void) {
   return !sched_setaffinity(0, sizeof(saved), &saved) && ok;
 }
 
+static int nice_levels(void) {
+  pid_t child = fork();
+  if (!child) {
+    if (setpriority(PRIO_PROCESS, 0, 5) || getpriority(PRIO_PROCESS, 0) != 5 ||
+        syscall(SYS_getpriority, PRIO_PROCESS, getpid()) != 15 || setuid(1000)) {
+      _exit(1);
+    }
+    if (setpriority(PRIO_PROCESS, 0, -1) != -1 || errno != EACCES) { _exit(2); }
+    pid_t grandchild = fork();
+    if (!grandchild) { _exit(getpriority(PRIO_PROCESS, 0) != 5); }
+    int status;
+    _exit(grandchild < 0 || waitpid(grandchild, &status, 0) != grandchild || status);
+  }
+  int status;
+  return child > 0 && waitpid(child, &status, 0) == child && !status;
+}
+
 static int scheduling_queries(void) {
   struct sched_param param = {.sched_priority = 12};
-  return cpu_affinity() && sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) &&
+  return nice_levels() && cpu_affinity() && sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) &&
          !param.sched_priority && sched_getscheduler(-1) == -1 && errno == EINVAL;
 }
 

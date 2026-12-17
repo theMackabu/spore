@@ -32,3 +32,4 @@ int64_t sys_rt_sigprocmask(struct trap_frame *frame, uint64_t how, uint64_t set,
 int64_t sys_getcpu(uint64_t cpu_addr, uint64_t node_addr);
 int sys_sigqueueinfo(int pid, int tid, int signal, uint64_t addr);
 int sys_pidfd_send_signal(int fd, int sig, uint64_t addr, unsigned flags);
+int sys_priority(int which, int who, bool set, int value);

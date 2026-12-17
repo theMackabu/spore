@@ -16,6 +16,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "echo full > /dev/full\n",
     "cat /etc/motd\n",
     "uname -a\n",
+    "nice -n 4 sh -c 'test \"$(nice)\" = 4 && renice 7 -p $$ >/dev/null && test \"$(nice)\" = 7' || echo __SPORE\"\"_SHELL_CHECK_FAIL_NICE__\n",
     "taskset -c 0 /bin/sh -c 'taskset -pc $$' | grep -q 'list: 0$' || echo __SPORE\"\"_SHELL_CHECK_FAIL_TASKSET__\n",
     "test /var/run -ef /run && grep -q ' / ' /etc/mtab && [[ :$PATH: != *:.:* && :$PATH: != *::* ]] || echo __SPORE\"\"_SHELL_CHECK_FAIL_LOGIN_PATHS__\n",
     "test -r /etc/localtime && test \"$(TZ=Asia/Tokyo date +%Z)\" = JST && test \"$(locale charmap)\" = UTF-8 || echo __SPORE\"\"_SHELL_CHECK_FAIL_LOCALE__\n",
