@@ -9,3 +9,8 @@ int64_t sys_set_uts_name(bool hostname, uint64_t name_addr, uint64_t len);
 int64_t sys_syslog(int action, uint64_t buf, int len);
 int64_t sys_sysinfo(uint64_t info_addr);
 int sys_bpf(unsigned cmd, uint64_t addr, unsigned size);
+
+int sys_shmget(int key, uint64_t size, unsigned flags);
+int sys_shmctl(int id, int cmd, uint64_t addr);
+int64_t sys_shmat(int id, uint64_t addr, unsigned flags);
+int sys_shmdt(uint64_t addr);

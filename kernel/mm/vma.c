@@ -410,3 +410,8 @@ uint64_t vma_virtual_pages(const struct vma_list *list) {
   }
   return pages;
 }
+
+void vma_mark_sysv(struct vma_list *list, uint64_t addr) {
+  size_t i = vma_first_ending_after(list, addr);
+  if (i < list->count) slot_at(list, i)->sysv = true;
+}

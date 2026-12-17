@@ -145,7 +145,8 @@ int64_t sys_brk(uint64_t requested) {
   return (int64_t)requested;
 }
 
-int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uint64_t fd, uint64_t off) {
+static int64_t map_region(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uint64_t fd, uint64_t off,
+                          const struct vfs_node *segment) {
   struct user_address_space *as = syscall_active_as();
   bool anon = (flags & MAP_ANONYMOUS) != 0;
   bool private = (flags & MAP_PRIVATE) != 0;
@@ -168,7 +169,10 @@ int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uin
   if ((flags & MAP_FIXED_NOREPLACE) != 0 && cell_vma_overlaps(base, end)) { return -(int64_t)EEXIST; }
   struct vfs_node node;
   bool shared_may_write = false;
-  if (!anon) {
+  if (segment) {
+    node = *segment;
+    shared_may_write = (prot & PROT_WRITE) != 0;
+  } else if (!anon) {
     struct open_file *file = cell_fd_file(fd);
     if (!file || (file->flags & LINUX_O_PATH)) { return -EBADF; }
     if (file->type == OPEN_URING) {
@@ -204,7 +208,9 @@ int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uin
     if (!cell_add_file_vma(base, end, prot_to_vmm(prot), (uint32_t)flags, &node, base, off, len, shared_may_write)) {
       return -(int64_t)ENOMEM;
     }
-    vma_name_file(cell_domain_vmas(cell_current_domain_internal()), base, cell_fd_file(fd)->path);
+    if (segment) vma_mark_sysv(cell_domain_vmas(cell_current_domain_internal()), base);
+    vma_name_file(cell_domain_vmas(cell_current_domain_internal()), base,
+                  segment ? "/SYSV (deleted)" : cell_fd_file(fd)->path);
   }
   unsigned mode = (flags & MAP_LOCKED) ? 1 : cell_current_domain_internal()->mm->future_lock;
   if (mode) {
@@ -286,6 +292,7 @@ static bool add_mremap_vma(uint64_t start, uint64_t end, const struct vma *old_v
   if (old_vma->type == VMA_FILE) {
     bool added = cell_add_file_vma(start, end, old_vma->prot, old_vma->flags, &old_vma->file_node, file_start,
                                    old_vma->file_offset, file_size, old_vma->shared_may_write);
+    if (added && old_vma->sysv) vma_mark_sysv(cell_domain_vmas(cell_current_domain_internal()), start);
     if (added) { vma_name_file(cell_domain_vmas(cell_current_domain_internal()), start, old_vma->path); }
     return added;
   }
@@ -397,4 +404,14 @@ int64_t sys_mremap(uint64_t old_addr, uint64_t old_len, uint64_t new_len, uint64
   }
   if ((flags & MREMAP_FIXED) == 0) { syscall_active_as()->mmap_base = new_end; }
   return (int64_t)new_start;
+}
+
+int64_t sys_mmap(uint64_t addr, uint64_t len, uint64_t prot, uint64_t flags, uint64_t fd, uint64_t off) {
+  return map_region(addr, len, prot, flags, fd, off, NULL);
+}
+
+int64_t linux_map_segment(uint64_t addr, uint64_t size, bool writable, bool replace, const struct vfs_node *node) {
+  uint64_t flags = MAP_SHARED | (addr ? (replace ? MAP_FIXED : MAP_FIXED_NOREPLACE) : 0);
+  int64_t rc = map_region(addr, size, PROT_READ | (writable ? PROT_WRITE : 0), flags, 0, 0, node);
+  return rc == -EEXIST ? -EINVAL : rc;
 }

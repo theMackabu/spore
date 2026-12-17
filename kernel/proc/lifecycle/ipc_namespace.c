@@ -27,6 +27,7 @@ struct ipc_namespace *ipcns_retain(struct ipc_namespace *ns) {
 
 void ipcns_release(struct ipc_namespace *ns) {
   if (ns && !--ns->refs) {
+    ipc_destroy_namespace(ns);
     userns_release(ns->owner);
     pool_free(&namespaces, ns);
   }
