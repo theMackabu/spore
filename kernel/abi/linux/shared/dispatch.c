@@ -298,6 +298,9 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_MQ_NOTIFY] = &&l_mq_notify,
     [SYS_MQ_GETSETATTR] = &&l_mq_getsetattr,
     [SYS_USERFAULTFD] = &&l_userfaultfd,
+    [SYS_LANDLOCK_CREATE_RULESET] = &&l_landlock_create_ruleset,
+    [SYS_LANDLOCK_ADD_RULE] = &&l_landlock_add_rule,
+    [SYS_LANDLOCK_RESTRICT_SELF] = &&l_landlock_restrict_self,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -859,6 +862,12 @@ l_mq_getsetattr:
   return sys_mq_attr(a0, a1, a2);
 l_userfaultfd:
   return sys_userfaultfd(a0);
+l_landlock_create_ruleset:
+  return sys_landlock_create(a0, a1, a2);
+l_landlock_add_rule:
+  return sys_landlock_add(a0, a1, a2, a3);
+l_landlock_restrict_self:
+  return sys_landlock_restrict(a0, a1);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

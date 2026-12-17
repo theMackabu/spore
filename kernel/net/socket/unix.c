@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "proc/landlock.h"
 
 #include "fs/vfs.h"
 #include "lib/mem.h"
@@ -200,6 +201,7 @@ int cell_fd_unix_bind(int fd, const char *path) {
   if (file == NULL || file->type != OPEN_UNIX_STREAM || path == NULL || path[0] == '\0') { return -EINVAL; }
   struct vfs_node node;
   if (file->unix_bound) { return -EINVAL; }
+  if (!landlock_entry(path, LL_SOCK)) return -13;
   int rc = vfs_mkspecial(path, 0140000 | cell_creation_mode(0777), &node);
   if (rc) { return rc == -17 ? -EADDRINUSE : rc; }
   (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());

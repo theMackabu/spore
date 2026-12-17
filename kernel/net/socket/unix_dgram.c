@@ -3,6 +3,7 @@
 #include "lib/mem.h"
 #include "net/unix.h"
 #include "proc/domain.h"
+#include "proc/landlock.h"
 
 static struct open_file *sockets;
 static uint64_t next_id;
@@ -30,6 +31,7 @@ void unix_dgram_close(struct open_file *file) {
 int unix_dgram_bind(struct open_file *file, const char *path, const char *name) {
   if (file->unix_local.len) { return -EINVAL; }
   struct vfs_node node;
+  if (!landlock_entry(path, LL_SOCK)) return -13;
   int rc = vfs_mkspecial(path, 0140000 | cell_creation_mode(0777), &node);
   if (rc) { return rc == -17 ? -EADDRINUSE : rc; }
   (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());

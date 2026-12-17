@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/bpf.h>
 #include <linux/inet_diag.h>
+#include <linux/landlock.h>
 #include <linux/perf_event.h>
 #include <linux/rtnetlink.h>
 #include <linux/sock_diag.h>
@@ -19,6 +20,7 @@
 #include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -377,6 +379,49 @@ static int pidfds(void) {
   return ok;
 }
 
+static int restrict_files(void) {
+  const char *dir = "/tmp/inside", *good = "/tmp/inside/good", *bad = "/tmp/outside";
+  if (mkdir(dir, 0700)) return 0;
+  int a = open(good, O_CREAT | O_RDWR, 0600), b = open(bad, O_CREAT | O_RDWR, 0600);
+  if (a < 0 || b < 0 || symlink(bad, "/tmp/inside/link")) return 0;
+  pid_t pid = fork();
+  if (!pid) {
+    int d = open(dir, O_PATH | O_DIRECTORY);
+    struct landlock_ruleset_attr attr = {.handled_access_fs =
+                                           LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE |
+                                           LANDLOCK_ACCESS_FS_MAKE_REG | LANDLOCK_ACCESS_FS_REMOVE_FILE};
+    int rules = syscall(SYS_landlock_create_ruleset, &attr, sizeof(attr), 0);
+    struct landlock_path_beneath_attr rule = {.allowed_access = LANDLOCK_ACCESS_FS_READ_FILE, .parent_fd = d};
+    if (syscall(SYS_landlock_create_ruleset, NULL, 0, LANDLOCK_CREATE_RULESET_VERSION) != 1 || d < 0 || rules < 0 ||
+        syscall(SYS_landlock_add_rule, rules, LANDLOCK_RULE_PATH_BENEATH, &rule, 0) ||
+        prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) || syscall(SYS_landlock_restrict_self, rules, 0))
+      _exit(1);
+    close(d);
+    close(rules);
+    if (open(good, O_RDONLY) < 0 || write(b, "x", 1) != 1) _exit(2);
+    if (open(bad, O_RDONLY) >= 0 || errno != EACCES || open("/tmp/inside/link", O_RDONLY) >= 0 || errno != EACCES)
+      _exit(3);
+    if (open(good, O_WRONLY | O_TRUNC) >= 0 || errno != EACCES ||
+        open("/tmp/inside/new", O_CREAT | O_RDWR, 0600) >= 0 || errno != EACCES)
+      _exit(4);
+    if (unlink(bad) == 0 || errno != EACCES || rename(good, "/tmp/outside2") == 0 || errno != EXDEV) _exit(5);
+    pid_t child = fork();
+    if (!child) _exit(open(bad, O_RDONLY) >= 0 || errno != EACCES);
+    int st;
+    _exit(child < 0 || waitpid(child, &st, 0) != child || st ? 6 : 0);
+  }
+  int status = -1;
+  int ok = pid > 0 && waitpid(pid, &status, 0) == pid && !status;
+  close(a);
+  close(b);
+  unlink(bad);
+  unlink(good);
+  unlink("/tmp/inside/link");
+  rmdir(dir);
+  printf("[spore] Landlock path rules and inheritance: %s (%d)\n", ok ? "PASS" : "FAIL", status);
+  return ok;
+}
+
 static void *fault_worker(void *arg) {
   volatile unsigned char *p = arg;
   if (p[23] != 97) return (void *)1;
@@ -521,6 +566,6 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return user_faults() && data_maps() && software_events() && process_vectors() && pidfds() && kernel_log() && a && b &&
-         c && d;
+  return restrict_files() && user_faults() && data_maps() && software_events() && process_vectors() && pidfds() &&
+         kernel_log() && a && b && c && d;
 }

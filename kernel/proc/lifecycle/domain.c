@@ -8,6 +8,7 @@
 #include "proc/accounting.h"
 #include "proc/fd.h"
 #include "proc/ipc_namespace.h"
+#include "proc/landlock.h"
 #include "proc/limits.h"
 #include "proc/memory.h"
 #include "proc/pid_namespace.h"
@@ -126,6 +127,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
   dst->net_ns = netns_retain(src->net_ns);
   dst->ipc_ns = ipcns_retain(src->ipc_ns);
   dst->uts = uts_retain(src->uts);
+  dst->landlock = landlock_retain(src->landlock);
   dst->filter = seccomp_inherit(src->filter);
   dst->caps = cell_policy_retain(src->caps);
   dst->budget = src->budget;
@@ -193,6 +195,8 @@ void cell_destroy_domain(struct domain *domain) {
   domain->ipc_ns = NULL;
   uts_release(domain->uts);
   domain->uts = NULL;
+  landlock_release(domain->landlock);
+  domain->landlock = NULL;
   seccomp_release(domain->filter);
   domain->filter = NULL;
   cell_policy_release(domain->caps);

@@ -223,7 +223,8 @@ bool mountns_has_mounts(void) {
 }
 
 bool mountns_may_mount(void) {
-  return cell_ns_capable(view(cell_current_domain_internal())->owner, CAP_SYS_ADMIN);
+  return !cell_current_domain_internal()->landlock &&
+         cell_ns_capable(view(cell_current_domain_internal())->owner, CAP_SYS_ADMIN);
 }
 
 const struct vfs_mount *mountns_at(const struct domain *d, size_t index) {

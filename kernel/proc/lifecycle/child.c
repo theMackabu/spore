@@ -315,5 +315,5 @@ bool cell_trace_permitted(const struct domain *parent, const struct domain *chil
   return parent && !parent->zombie && !child->nondumpable && parent->user_ns == child->user_ns &&
          parent->euid == child->uid && parent->euid == child->euid && parent->euid == child->saved_uid &&
          parent->egid == child->gid && parent->egid == child->egid && parent->egid == child->saved_gid &&
-         parent->caps == child->caps && parent->filter == child->filter;
+         parent->landlock == child->landlock && parent->caps == child->caps && parent->filter == child->filter;
 }

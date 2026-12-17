@@ -8,6 +8,7 @@
 #include "proc/capabilities.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
+#include "proc/landlock.h"
 #include "proc/policy.h"
 
 int64_t sys_getcwd(uint64_t buf, uint64_t len) {
@@ -54,6 +55,7 @@ int64_t sys_mkdirat(uint64_t dirfd, uint64_t path_addr, uint64_t mode) {
   if (path_rc != 0) { return path_rc; }
   path_rc = syscall_may_change_entry(path, false);
   if (path_rc) { return path_rc; }
+  if (!landlock_entry(path, LL_DIR)) return -EACCES;
   if (!vfs_mkdir(path, cell_creation_mode(mode))) {
     struct vfs_node existing;
     if (vfs_lstat(path, &existing)) { return -(int64_t)EEXIST; }
@@ -71,6 +73,7 @@ int64_t sys_mknodat(uint64_t dirfd, uint64_t path_addr, uint64_t mode) {
   struct vfs_node node;
   path_rc = syscall_may_change_entry(path, false);
   if (path_rc) { return path_rc; }
+  if (!landlock_entry(path, LL_FIFO)) return -EACCES;
   int rc = vfs_mkspecial(path, S_IFIFO | cell_creation_mode(mode), &node);
   if (rc) { return rc; }
   (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());
@@ -117,6 +120,7 @@ int64_t sys_unlinkat(uint64_t dirfd, uint64_t path_addr, uint64_t flags) {
   for (size_t i = 0; (mount = vfs_mount_at(i)) != NULL; ++i) {
     if (str_eq(path, mount->target)) { return -EBUSY; }
   }
+  if (!landlock_entry(path, node.is_dir ? LL_RMDIR : LL_UNLINK)) return -EACCES;
   path_rc = syscall_may_change_entry(path, true);
   return path_rc ? path_rc : vfs_remove(path);
 }
@@ -158,6 +162,8 @@ int64_t sys_renameat(uint64_t old_dirfd, uint64_t old_addr, uint64_t new_dirfd, 
     if (!vfs_lstat(old_path, &src)) { return -ENOENT; }
     if (!src.is_dir) { return -ENOTDIR; }
   }
+  rc = landlock_move(old_path, new_path, false);
+  if (rc) return rc;
   return vfs_rename(old_path, new_path, flags & RENAME_NOREPLACE);
 }
 
@@ -190,6 +196,8 @@ int64_t sys_linkat(uint64_t old_dirfd, uint64_t old_path_addr, uint64_t new_dirf
         rc = syscall_follow_final_links(old_path);
         if (rc) { return rc; }
       }
+      rc = landlock_move(old_path, new_path, true);
+      if (rc) return rc;
       return vfs_link(old_path, new_path) ? 0 : -ENOENT;
     }
   }
@@ -210,6 +218,7 @@ int64_t sys_linkat(uint64_t old_dirfd, uint64_t old_path_addr, uint64_t new_dirf
   if (!parent.is_dir) { return -ENOTDIR; }
   if (src.dev_id != parent.dev_id) { return -EXDEV; }
   if (!syscall_node_access_allowed(&parent, W_OK | X_OK)) { return -EACCES; }
+  if (!landlock_entry(new_path, LL_REG)) return -EACCES;
   return vfs_link_node(&src, new_path) ? 0 : -ENOENT;
 }
 
@@ -221,6 +230,7 @@ int64_t sys_symlinkat(uint64_t target_addr, uint64_t new_dirfd, uint64_t link_pa
   if (path_rc != 0) { return path_rc; }
   path_rc = syscall_may_change_entry(link_path, false);
   if (path_rc) { return path_rc; }
+  if (!landlock_entry(link_path, LL_SYM)) return -EACCES;
   if (!vfs_symlink(target, link_path)) { return -EEXIST; }
   struct vfs_node node;
   if (!vfs_lstat(link_path, &node) || !vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid())) {

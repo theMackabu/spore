@@ -11,6 +11,7 @@
 #include "mm/vmm.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
+#include "proc/landlock.h"
 #include "proc/limits.h"
 #include "proc/policy.h"
 #include "proc/process.h"
@@ -286,6 +287,10 @@ int64_t sys_execve(struct trap_frame *frame, uint64_t path_addr, uint64_t argv_a
       goto out_scratch;
     }
   }
+  if (!landlock_allowed(exe_name, &exec_node, LL_EXEC)) {
+    ret = -EACCES;
+    goto out_scratch;
+  }
   if (name.trailing_slash && !exec_node.is_dir) {
     ret = -ENOTDIR;
     goto out_scratch;
@@ -311,6 +316,10 @@ int64_t sys_execve(struct trap_frame *frame, uint64_t path_addr, uint64_t argv_a
     }
     if (!vfs_lookup(shebang_interp, &exec_node) || !elf_reader_from_vfs(&exec_node, &exec_reader)) {
       ret = -(int64_t)ENOENT;
+      goto out_scratch;
+    }
+    if (!landlock_allowed(shebang_interp, &exec_node, LL_EXEC)) {
+      ret = -EACCES;
       goto out_scratch;
     }
     uint64_t old_argc = argc;

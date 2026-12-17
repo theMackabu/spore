@@ -72,6 +72,7 @@ struct domain {
   char chroot[CELL_PATH_MAX];
   struct capability_set *caps;
   struct seccomp_filter *filter;
+  struct landlock *landlock;
   struct uts_namespace *uts;
   struct mount_namespace *mount_ns;
   struct user_namespace *user_ns;

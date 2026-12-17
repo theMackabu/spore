@@ -9,6 +9,7 @@
 #include "lib/mem.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
+#include "proc/landlock.h"
 #include "proc/memory.h"
 #include "proc/policy.h"
 
@@ -91,6 +92,7 @@ static int64_t open_at(struct trap_frame *frame, uint64_t dirfd, uint64_t path_a
   uint8_t rights = syscall_fs_rights_from_access(access);
   if (flags & (O_CREAT | O_TMPFILE_BIT)) { rights |= CELL_FS_WRITE; }
   if (!cell_fs_path_allowed(path, rights)) { return -EPERM; }
+  unsigned ll = (access & R_OK ? LL_READ : 0) | (access & W_OK ? LL_WRITE : 0);
   if ((flags & O_TMPFILE_BIT) != 0) {
     if ((flags & (O_CREAT | O_DIRECTORY)) != O_DIRECTORY ||
         ((flags & LINUX_O_ACCMODE) != LINUX_O_RDWR && (flags & LINUX_O_ACCMODE) != LINUX_O_WRONLY)) {
@@ -99,6 +101,7 @@ static int64_t open_at(struct trap_frame *frame, uint64_t dirfd, uint64_t path_a
     struct vfs_node dir, tmp;
     if (!vfs_lookup(path, &dir)) { return -ENOENT; }
     if (!dir.is_dir) { return -ENOTDIR; }
+    if (!landlock_allowed(path, &dir, ll | LL_REG)) return -EACCES;
     if (!syscall_node_access_allowed(&dir, W_OK | X_OK)) { return -EACCES; }
     int rc = vfs_tmpfile(&dir, cell_creation_mode(mode), cell_current_fsuid(), cell_current_fsgid(),
                          (flags & O_EXCL) == 0, &tmp);
@@ -147,6 +150,7 @@ static int64_t open_at(struct trap_frame *frame, uint64_t dirfd, uint64_t path_a
     if (exclusive) { return -EEXIST; }
     if (directory && !cell_fd_is_dir(proc_fd)) { return -ENOTDIR; }
     if (target->type != OPEN_VFS) {
+      if (cell_current_domain_internal()->landlock && !landlock_allowed(path, &node, ll)) return -EACCES;
       if (path_only) { return -6; }
       int fd = cell_fd_dup(proc_fd, 0);
       if (fd >= 0 && (flags & LINUX_O_CLOEXEC)) { cell_fd_set_fd_flags(fd, 1); }
@@ -158,12 +162,15 @@ static int64_t open_at(struct trap_frame *frame, uint64_t dirfd, uint64_t path_a
   if (!exists) {
     if (!(flags & O_CREAT)) { return -ENOENT; }
     if (directory) { return -EISDIR; }
+    if (!landlock_entry(path, ll | LL_REG)) return -EACCES;
     rc = syscall_may_change_entry(path, false);
     if (rc) { return rc; }
     if (!vfs_create(path, cell_creation_mode(mode), &node)) { return -ENOENT; }
     (void)vfs_chown_node(&node, cell_current_fsuid(), cell_current_fsgid());
     if (!vfs_refresh(&node, &node)) { return -EIO; }
   } else {
+    if (!landlock_allowed(display == name.visible ? path : display, &node, node.is_dir && !path_only ? LL_LIST : ll))
+      return -EACCES;
     if ((access & W_OK) && (node.is_dir || (node.mode & S_IFMT) == S_IFREG) && vfs_readonly_node(&node)) { return -30; }
     if (exclusive) { return -EEXIST; }
     if (nofollow && !path_only && (node.mode & S_IFMT) == S_IFLNK) { return -ELOOP; }

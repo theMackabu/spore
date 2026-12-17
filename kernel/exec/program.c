@@ -2,6 +2,7 @@
 #include "exec/elf.h"
 #include "exec/stack.h"
 #include "mm/pmm.h"
+#include "proc/landlock.h"
 
 constexpr uint64_t EXEC_LOAD_BASE = 0x0000004000000000ull;
 constexpr uint64_t INTERP_LOAD_BASE = 0x0000006000000000ull;
@@ -18,8 +19,9 @@ enum elf_load_status elf_load_program(struct user_address_space *as, struct vma_
     struct vfs_node node;
     struct elf_reader loader;
     struct loaded_elf interp;
-    if (!vfs_lookup(interp_path, &node) || !elf_reader_from_vfs(&node, &loader) ||
-        !elf_map_image(vmas, &loader, INTERP_LOAD_BASE, &interp, NULL, 0) || interp.osabi == 9) {
+    if (!vfs_lookup(interp_path, &node) || !landlock_allowed(interp_path, &node, LL_EXEC) ||
+        !elf_reader_from_vfs(&node, &loader) || !elf_map_image(vmas, &loader, INTERP_LOAD_BASE, &interp, NULL, 0) ||
+        interp.osabi == 9) {
       return ELF_BAD_INTERPRETER;
     }
     for (size_t i = 0; i < vmas->count; ++i) {
