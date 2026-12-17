@@ -1,8 +1,12 @@
 #include "abi/linux/shared/usercopy.h"
+#include "fs/procfs.h"
 #include "handlers.h"
 #include "lib/kprintf.h"
 #include "lib/mem.h"
 #include "proc/domain.h"
+#include "proc/epoll.h"
+#include "proc/fd.h"
+#include "proc/memory.h"
 #include "proc/pid_namespace.h"
 #include "proc/seccomp.h"
 #include "proc/thread.h"
@@ -138,4 +142,53 @@ int64_t sys_sched_getparam(int tid, uint64_t param) {
              vmm_copy_to_user(syscall_active_as(), param, &priority, sizeof(priority))
            ? 0
            : -EFAULT;
+}
+
+static int compare_ids(uint64_t a, uint64_t b) {
+  return a == b ? 0 : a < b ? 1 : 2;
+}
+
+int sys_kcmp(int pid1, int pid2, int type, uint64_t idx1, uint64_t idx2) {
+  enum { FILE = 0, VM = 1, FILES = 2, FS = 3, SIGHAND = 4, IO = 5, SYSVSEM = 6, EPOLL_TFD = 7 };
+  struct thread *a = cell_find_thread(pidns_global(pidns_current(), pid1));
+  struct thread *b = cell_find_thread(pidns_global(pidns_current(), pid2));
+  if (!a || !b) { return -ESRCH; }
+  if (!vfs_proc_may_inspect(a->domain) || !vfs_proc_may_inspect(b->domain)) { return -EPERM; }
+  switch (type) {
+  case FILE:
+  case EPOLL_TFD: {
+    const struct open_file *left = cell_file_at(a->domain, idx1);
+    const struct open_file *right;
+    if (!left) { return -9; }
+    if (type == EPOLL_TFD) {
+      struct {
+        uint32_t epfd, fd, offset;
+      } slot;
+      if (!syscall_user_readable(idx2, sizeof(slot)) ||
+          !vmm_copy_from_user(syscall_active_as(), &slot, idx2, sizeof(slot))) {
+        return -EFAULT;
+      }
+      const struct open_file *ep = cell_file_at(b->domain, slot.epfd);
+      if (!ep) { return -9; }
+      if (ep->type != OPEN_EPOLL) { return -EINVAL; }
+      right = cell_epoll_target(ep, slot.fd, slot.offset);
+      if (!right) { return -2; }
+    } else {
+      right = cell_file_at(b->domain, idx2);
+      if (!right) { return -9; }
+    }
+    return compare_ids(left->file_id, right->file_id);
+  }
+  case VM:
+    return compare_ids(cell_domain_as(a->domain)->context_id, cell_domain_as(b->domain)->context_id);
+  case FILES:
+  case FS:
+  case SIGHAND:
+    return compare_ids(a->domain->id, b->domain->id);
+  case IO:
+  case SYSVSEM:
+    return -95;
+  default:
+    return -EINVAL;
+  }
 }

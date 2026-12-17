@@ -317,3 +317,10 @@ int cell_epoll_wait_current(int epfd, uint64_t addr, int maxevents, bool timed, 
     .reason = WAIT_EPOLL, .target = epfd, .epoll_events = addr, .epoll_maxevents = maxevents, .held_file = ep};
   return cell_sleep_poll(thread, frame, mask, timed, ticks);
 }
+
+const struct open_file *cell_epoll_target(const struct open_file *ep, int fd, unsigned offset) {
+  for (const struct epoll_watch *w = ep->epoll_interests; w; w = w->next) {
+    if (w->fd == fd && !offset--) { return w->target; }
+  }
+  return NULL;
+}

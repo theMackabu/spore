@@ -257,6 +257,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_FADVISE64] = &&l_fadvise64,
     [SYS_OPENAT2] = &&l_openat2,
     [SYS_FUTEX_WAITV] = &&l_futex_waitv,
+    [SYS_KCMP] = &&l_kcmp,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -739,6 +740,8 @@ l_openat2:
   return sys_openat2(f, a0, a1, a2, a3);
 l_futex_waitv:
   return sys_futex_waitv(f, a0, a1, a2, a3, a4);
+l_kcmp:
+  return sys_kcmp((int)a0, (int)a1, (int)a2, a3, a4);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

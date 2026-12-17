@@ -13,3 +13,4 @@ void cell_epoll_console_activity(unsigned events);
 void cell_epoll_file_changed(struct open_file *file);
 void cell_epoll_sources_changed(struct open_file *file);
 void cell_epoll_release_file(struct open_file *file);
+const struct open_file *cell_epoll_target(const struct open_file *ep, int fd, unsigned offset);

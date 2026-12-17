@@ -35,3 +35,4 @@ int sys_pidfd_send_signal(int fd, int sig, uint64_t addr, unsigned flags);
 int sys_priority(int which, int who, bool set, int value);
 int sys_futex_waitv(struct trap_frame *frame, uint64_t addr, unsigned count, unsigned flags, uint64_t timeout,
                     int clock);
+int sys_kcmp(int pid1, int pid2, int type, uint64_t idx1, uint64_t idx2);

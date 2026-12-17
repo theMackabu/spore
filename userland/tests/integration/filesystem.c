@@ -351,9 +351,11 @@ static bool record_lock_regression(void) {
   ok = ok && check_record_locks(fd, false);
   int copy = dup(fd);
   lock = (struct flock){.l_type = F_WRLCK, .l_len = 10};
-  ok = ok && other >= 0 && copy >= 0 && !fcntl(fd, F_OFD_SETLK, &lock) && !fcntl(copy, F_OFD_SETLK, &lock) &&
-       fcntl(other, F_OFD_SETLK, &lock) == -1 && errno == EAGAIN && !fcntl(other, F_OFD_GETLK, &lock) &&
-       lock.l_pid == -1;
+  ok = ok && other >= 0 && copy >= 0 && syscall(SYS_kcmp, getpid(), getpid(), 0, fd, copy) == 0 &&
+       syscall(SYS_kcmp, getpid(), getpid(), 0, fd, other) > 0 &&
+       syscall(SYS_kcmp, getpid(), getpid(), 0, fd, -1) == -1 && errno == EBADF && !fcntl(fd, F_OFD_SETLK, &lock) &&
+       !fcntl(copy, F_OFD_SETLK, &lock) && fcntl(other, F_OFD_SETLK, &lock) == -1 && errno == EAGAIN &&
+       !fcntl(other, F_OFD_GETLK, &lock) && lock.l_pid == -1;
   close(fd);
   lock.l_pid = 0;
   ok = ok && fcntl(other, F_SETLK, &lock) == -1 && errno == EAGAIN;
