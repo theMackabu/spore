@@ -143,6 +143,10 @@ static int files(void) {
       return 0;
     }
   }
+  unsigned limit;
+  if (contents("/proc/sys/fs/file-max", buf, sizeof(buf), 2) <= 0 || sscanf(buf, "%u", &limit) != 1 || !limit) {
+    return 0;
+  }
   if (contents("/proc/version", buf, sizeof(buf), 9) <= 0 || strncmp(buf, "Linux version ", 14) ||
       !strstr(buf, "(Spore)")) {
     return 0;

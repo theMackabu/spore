@@ -179,6 +179,7 @@ struct open_file {
   };
 };
 
+size_t cell_open_file_limit(void);
 bool cell_fd_table_reset(size_t capacity);
 int cell_reserve_fd(struct domain *domain);
 void cell_cancel_fd_reservation(struct domain *domain, int fd);

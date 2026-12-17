@@ -664,6 +664,13 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
   }
   case RAMFS_DEV_CMDLINE:
     return read_text_device(&out, boot_cmdline, boot_cmdline_len);
+  case RAMFS_DEV_FILE_MAX: {
+    char text[24];
+    size_t n = 0;
+    proc_append_u64(text, sizeof(text), &n, cell_open_file_limit());
+    proc_append_char(text, sizeof(text), &n, '\n');
+    return read_text_device(&out, text, n);
+  }
   case RAMFS_DEV_OSRELEASE:
     return read_text_device(&out, SPORE_VERSION "\n", sizeof(SPORE_VERSION));
   case RAMFS_DEV_HOSTNAME: {

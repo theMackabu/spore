@@ -164,7 +164,10 @@ static bool populate_proc(struct ramfs *fs, int proc) {
       return false;
     }
   }
-  int kernel = ramfs_find_child(fs, ramfs_find_child(fs, proc, "sys"), "kernel");
+  int sys = ramfs_find_child(fs, proc, "sys");
+  int fs_dir = ramfs_add_node(fs, sys, "fs", true, true);
+  if (!add_device(fs, fs_dir, "file-max", RAMFS_DEV_FILE_MAX, READ_ONLY_FILE)) { return false; }
+  int kernel = ramfs_find_child(fs, sys, "kernel");
   int random = ramfs_add_node(fs, kernel, "random", true, true);
   if (!add_device(fs, kernel, "osrelease", RAMFS_DEV_OSRELEASE, READ_ONLY_FILE) ||
       !add_device(fs, kernel, "hostname", RAMFS_DEV_HOSTNAME, READ_ONLY_FILE) ||

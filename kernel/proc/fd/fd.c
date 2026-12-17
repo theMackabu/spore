@@ -35,6 +35,10 @@ enum {
 
 static struct object_pool open_files;
 
+size_t cell_open_file_limit(void) {
+  return open_files.limit;
+}
+
 bool cell_fd_table_reset(size_t capacity) {
   return capacity <= MAX_OPEN_FILES && pool_init(&open_files, sizeof(struct open_file), capacity);
 }
