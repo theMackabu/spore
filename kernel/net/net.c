@@ -315,11 +315,16 @@ static void send_icmp_port_unreachable(uint32_t dst_ip, const uint8_t *original_
   (void)send_ipv4_frame(&frame, NET_IP_ICMP, 64, 0, dst_ip, ICMP_HEADER_LEN + quoted_len);
 }
 
+static struct net_namespace initial_loopback;
+
+const struct net_namespace *net_loopback_stats(const struct net_namespace *ns) {
+  return ns ? ns : &initial_loopback;
+}
+
 static void account_loopback(struct net_namespace *ns, size_t bytes) {
-  if (ns) {
-    ++ns->lo_packets;
-    ns->lo_bytes += bytes;
-  }
+  if (!ns) { ns = &initial_loopback; }
+  ++ns->lo_packets;
+  ns->lo_bytes += bytes;
 }
 
 bool net_udp_send(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, const void *payload,

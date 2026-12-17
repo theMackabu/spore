@@ -50,5 +50,6 @@ bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src
                                           const void *options, size_t options_len);
 bool net_icmp_send_echo(struct net_namespace *ns, uint32_t dst_ip, uint16_t id, uint8_t ttl, uint8_t tos,
                         const void *payload, size_t len);
+const struct net_namespace *net_loopback_stats(const struct net_namespace *ns);
 void net_get_config(struct net_config *out);
 void net_set_config(const struct net_config *cfg);

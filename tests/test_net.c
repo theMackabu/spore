@@ -456,12 +456,6 @@ void kprintf(const char *fmt, ...) {
   (void)fmt;
 }
 
-uint64_t klog_copy(char *dst, uint64_t cap) {
-  (void)dst;
-  (void)cap;
-  return 0;
-}
-
 static void test_icmp_port_unreachable_maps_to_udp_socket_error(void) {
   uint8_t frame[ETH_HEADER_LEN + IPV4_HEADER_LEN + ICMP_HEADER_LEN + IPV4_HEADER_LEN + UDP_HEADER_LEN] = {0};
   uint32_t remote_ip = net_ipv4(10, 0, 2, 2);
