@@ -85,11 +85,18 @@ size_t proc_meminfo_text(char *dst, size_t cap) {
 
 size_t proc_uptime_text(char *dst, size_t cap) {
   size_t len = 0;
-  proc_append_u64(dst, cap, &len, cell_uptime_ticks() / 100);
+  uint64_t uptime = cell_uptime_ticks(), idle = 0;
+  for (uint32_t cpu = 0; cpu < smp_online_cpu_count(); ++cpu) {
+    idle += cell_cpu_idle_ticks(cpu);
+  }
+  proc_append_u64(dst, cap, &len, uptime / 100);
   proc_append_char(dst, cap, &len, '.');
-  if ((cell_uptime_ticks() % 100) < 10) { proc_append_char(dst, cap, &len, '0'); }
-  proc_append_u64(dst, cap, &len, cell_uptime_ticks() % 100);
-  proc_append_str(dst, cap, &len, " 0.00\n");
+  proc_append_u64_pad(dst, cap, &len, uptime % 100, 2);
+  proc_append_char(dst, cap, &len, ' ');
+  proc_append_u64(dst, cap, &len, idle / 100);
+  proc_append_char(dst, cap, &len, '.');
+  proc_append_u64_pad(dst, cap, &len, idle % 100, 2);
+  proc_append_char(dst, cap, &len, '\n');
   return len;
 }
 

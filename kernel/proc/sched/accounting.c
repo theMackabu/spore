@@ -11,7 +11,6 @@ static struct {
   uint64_t idle_ticks;
 } cpu_usage[SPORE_BOOT_CPU_MAX];
 
-static uint64_t scheduler_ticks;
 static uint64_t boot_epoch_sec;
 static uint64_t loadavg_scaled[3];
 static uint64_t next_loadavg_tick;
@@ -38,7 +37,7 @@ static uint64_t loadavg_step(uint64_t old, uint64_t active, uint64_t exp) {
   return (old * exp + active * LOADAVG_FSCALE * (LOADAVG_FSCALE - exp)) >> LOADAVG_FSHIFT;
 }
 
-static void update_loadavg(void) {
+static void update_loadavg(uint64_t scheduler_ticks) {
   if (next_loadavg_tick == 0) { next_loadavg_tick = LOADAVG_INTERVAL_TICKS; }
   if (scheduler_ticks < next_loadavg_tick) { return; }
   uint64_t active = runnable_thread_count();
@@ -51,15 +50,10 @@ static void update_loadavg(void) {
 }
 
 void cell_accounting_reset(void) {
-  scheduler_ticks = 0;
   loadavg_scaled[0] = 0;
   loadavg_scaled[1] = 0;
   loadavg_scaled[2] = 0;
   next_loadavg_tick = LOADAVG_INTERVAL_TICKS;
-}
-
-void cell_advance_idle_ticks(uint32_t elapsed) {
-  scheduler_ticks += elapsed;
 }
 
 uint64_t cell_account_tick(uint32_t cpu, bool from_lower_el, bool idle) {
@@ -70,10 +64,9 @@ uint64_t cell_account_tick(uint32_t cpu, bool from_lower_el, bool idle) {
       ++cpu_usage[cpu].idle_ticks;
     }
   }
-  if (cpu != 0) { return scheduler_ticks; }
-  ++scheduler_ticks;
-  update_loadavg();
-  return scheduler_ticks;
+  uint64_t now = cell_uptime_ticks();
+  if (!cpu) { update_loadavg(now); }
+  return now;
 }
 
 bool cell_charge_cpu_budget(struct domain *domain, bool from_lower_el) {
@@ -87,11 +80,7 @@ void cell_set_boot_epoch(uint64_t epoch_sec) {
 }
 
 uint64_t cell_realtime_seconds(void) {
-  return boot_epoch_sec + scheduler_ticks / 100;
-}
-
-uint64_t cell_uptime_ticks(void) {
-  return scheduler_ticks;
+  return boot_epoch_sec + cell_uptime_ticks() / 100;
 }
 
 uint64_t cell_cpu_busy_ticks(uint32_t cpu) {

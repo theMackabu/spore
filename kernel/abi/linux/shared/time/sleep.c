@@ -24,7 +24,7 @@ int64_t sys_clock_nanosleep(struct trap_frame *frame, uint64_t clock_id, uint64_
     CLOCK_MONOTONIC = 1,
   };
   (void)rem_addr;
-  if (clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC) { return -(int64_t)EINVAL; }
+  if (clock_id != CLOCK_REALTIME && clock_id != CLOCK_MONOTONIC && clock_id != 7) { return -(int64_t)EINVAL; }
   if ((flags & ~TIMER_ABSTIME) != 0) { return -(int64_t)EINVAL; }
   struct timespec64 req;
   if (!syscall_user_readable(req_addr, sizeof(req)) ||

@@ -433,8 +433,6 @@ bool wasm_timer(struct trap_frame *f, struct arch_thread_context *context, unsig
   }
   if (ticks) {
     if (!cpu_id) {
-      // A suspended host advances deadlines without spending guest CPU budget.
-      cell_advance_idle_ticks(ticks - 1);
       wasm_poll_input();
       struct trap_frame *active = cpus[0].idle ? NULL : f;
       uint32_t size = host_winsize();

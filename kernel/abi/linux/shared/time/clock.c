@@ -18,6 +18,10 @@ enum {
   CLOCK_MONOTONIC = 1,
   CLOCK_PROCESS_CPUTIME_ID = 2,
   CLOCK_THREAD_CPUTIME_ID = 3,
+  CLOCK_MONOTONIC_RAW = 4,
+  CLOCK_REALTIME_COARSE = 5,
+  CLOCK_MONOTONIC_COARSE = 6,
+  CLOCK_BOOTTIME = 7,
 };
 
 struct itimerval64 {
@@ -91,12 +95,15 @@ static int write_timespec(uint64_t addr, struct timespec64 ts) {
 
 struct timespec64 syscall_wall_time(bool realtime) {
   uint64_t cnt = arch_counter_value(), freq = arch_counter_frequency(), epoch = 0;
-  if (realtime) {
-    epoch = realtime_base_sec;
-    if (cnt >= realtime_base_cnt) { cnt -= realtime_base_cnt; }
-    if (realtime_freq) { freq = realtime_freq; }
-  }
+  if (realtime) { epoch = realtime_base_sec; }
+  cnt = cnt >= realtime_base_cnt ? cnt - realtime_base_cnt : 0;
+  if (realtime_freq) { freq = realtime_freq; }
   return (struct timespec64){.tv_sec = epoch + cnt / freq, .tv_nsec = (cnt % freq) * 1000000000ULL / freq};
+}
+
+uint64_t cell_uptime_ticks(void) {
+  struct timespec64 ts = syscall_wall_time(false);
+  return ts.tv_sec * 100 + ts.tv_nsec / 10000000;
 }
 
 int64_t sys_clock_gettime(uint64_t clk_id, uint64_t tp) {
@@ -105,15 +112,18 @@ int64_t sys_clock_gettime(uint64_t clk_id, uint64_t tp) {
     uint64_t ticks = clk_id == CLOCK_THREAD_CPUTIME_ID ? thread->cpu_ticks : thread->domain->cpu_ticks;
     return write_timespec(tp, (struct timespec64){.tv_sec = ticks / 100, .tv_nsec = (ticks % 100) * 10000000});
   }
-  if (clk_id != CLOCK_REALTIME && clk_id != CLOCK_MONOTONIC) { return -EINVAL; }
-  return write_timespec(tp, syscall_wall_time(clk_id == CLOCK_REALTIME));
+  if (clk_id > CLOCK_BOOTTIME) { return -EINVAL; }
+  // There is no suspend or frequency discipline. Raw and boottime share the monotonic counter.
+  struct timespec64 ts = syscall_wall_time(clk_id == CLOCK_REALTIME || clk_id == CLOCK_REALTIME_COARSE);
+  if (clk_id == CLOCK_REALTIME_COARSE || clk_id == CLOCK_MONOTONIC_COARSE) { ts.tv_nsec -= ts.tv_nsec % 10000000; }
+  return write_timespec(tp, ts);
 }
 
 int64_t sys_clock_getres(uint64_t clk_id, uint64_t tp) {
   uint64_t freq;
-  if (cpu_clock(clk_id)) {
+  if (cpu_clock(clk_id) || clk_id == CLOCK_REALTIME_COARSE || clk_id == CLOCK_MONOTONIC_COARSE) {
     freq = 100;
-  } else if (clk_id == CLOCK_REALTIME || clk_id == CLOCK_MONOTONIC) {
+  } else if (clk_id <= CLOCK_BOOTTIME) {
     freq = arch_counter_frequency();
   } else {
     return -EINVAL;

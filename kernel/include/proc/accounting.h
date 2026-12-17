@@ -10,7 +10,6 @@ struct resource_usage {
 
 struct resource_usage cell_process_usage(const struct domain *domain);
 void cell_merge_usage(struct resource_usage *total, const struct resource_usage *usage);
-void cell_advance_idle_ticks(uint32_t elapsed);
 uint64_t cell_uptime_ticks(void);
 uint64_t cell_cpu_busy_ticks(uint32_t cpu);
 uint64_t cell_cpu_idle_ticks(uint32_t cpu);
