@@ -128,6 +128,8 @@ struct thread {
   int running_cpu;
   uint64_t affinity;
   uint32_t personality;
+  uint64_t rseq_addr;
+  uint32_t rseq_signature, rseq_cpu;
   int8_t nice;
   uint8_t sched_credit;
   struct cpu_time cpu_time;
@@ -194,3 +196,6 @@ struct thread *cell_thread_for_domain(const struct domain *domain);
 
 uint64_t cell_online_cpus(void);
 int cell_current_tid(void);
+
+int cell_rseq(uint64_t addr, unsigned size, unsigned flags, uint32_t signature);
+bool cell_rseq_resume(struct thread *t, struct trap_frame *frame, bool signal);

@@ -211,6 +211,10 @@ static void restore_thread(struct thread *thread, struct trap_frame *frame) {
   vmm_install_user(cell_domain_as(thread->domain));
   arch_restore_context(&thread->context);
   *frame = thread->tf;
+  if (thread->rseq_addr && !cell_rseq_resume(thread, frame, false)) {
+    thread->rseq_addr = 0;
+    cell_terminate_current(11, frame);
+  }
 }
 
 static void cleanup_reaped_current_domain(struct domain *old_domain, struct thread *next) {

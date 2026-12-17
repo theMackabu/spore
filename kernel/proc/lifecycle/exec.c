@@ -54,6 +54,7 @@ bool cell_exec_replace(struct user_address_space *as, struct vma_list *vmas, uin
   }
   thread->clear_child_tid = 0;
   thread->robust_list = 0;
+  thread->rseq_addr = 0;
   thread->sigaltstack_flags = 2;
   thread->sigaltstack_sp = 0;
   thread->sigaltstack_size = 0;

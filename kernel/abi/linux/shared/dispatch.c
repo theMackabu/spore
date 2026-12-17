@@ -686,8 +686,7 @@ l_gettimeofday:
 l_membarrier:
   return a0 == 0 ? 0 : -(int64_t)EINVAL;
 l_rseq:
-  cell_note_unsupported_syscall(nr);
-  return -(int64_t)ENOSYS;
+  return cell_rseq(a0, a1, a2, a3);
 l_uring_setup:
   return sys_io_uring_setup(a0, a1);
 l_uring_enter:

@@ -194,7 +194,8 @@ static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) 
     }
   }
 
-  if (!arch_push_signal_frame(thread, action, &info)) {
+  if ((thread->rseq_addr && !cell_rseq_resume(thread, &thread->tf, true)) ||
+      !arch_push_signal_frame(thread, action, &info)) {
     terminate_domain_by_signal(domain, SIGSEGV);
     return true;
   }

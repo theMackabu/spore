@@ -110,6 +110,9 @@ int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, 
     child_domain->exit_signal = flags & 0xff;
   }
   inherit_fork_context(child_thread, cell_current_thread_internal());
+  child_thread->rseq_addr = cell_current_thread_internal()->rseq_addr;
+  child_thread->rseq_signature = cell_current_thread_internal()->rseq_signature;
+  child_thread->rseq_cpu = cell_current_thread_internal()->rseq_cpu;
   if (newsp) { trap_set_stack(&child_thread->tf, newsp); }
   if (flags & CLONE_CHILD_CLEARTID) { child_thread->clear_child_tid = child_tid; }
   if (flags & CLONE_CHILD_SETTID) {

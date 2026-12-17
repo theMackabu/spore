@@ -197,12 +197,17 @@ static int cpu_affinity(void) {
   CPU_SET(cpu, &one);
   if (sched_setaffinity(0, sizeof(one), &one)) { return 0; }
   int ok = !syscall(SYS_getcpu, &current, NULL, NULL) && (int)current == cpu;
+  alignas(32) volatile uint32_t area[8] = {0};
+  ok = ok && !syscall(SYS_rseq, area, sizeof(area), 0, 123u) && area[0] == current && area[1] == current &&
+       syscall(SYS_rseq, area, sizeof(area), 0, 123u) == -1 && errno == EBUSY;
   pid_t child = fork();
   if (!child) {
-    _exit(sched_getaffinity(0, sizeof(check), &check) || CPU_COUNT(&check) != 1 || !CPU_ISSET(cpu, &check));
+    _exit(syscall(SYS_rseq, area, sizeof(area), 1, 123u) || area[1] != UINT32_MAX ||
+          sched_getaffinity(0, sizeof(check), &check) || CPU_COUNT(&check) != 1 || !CPU_ISSET(cpu, &check));
   }
   int status;
   ok = ok && child > 0 && waitpid(child, &status, 0) == child && !status;
+  if (syscall(SYS_rseq, area, sizeof(area), 1, 123u) || area[1] != UINT32_MAX) { ok = 0; }
   return !sched_setaffinity(0, sizeof(saved), &saved) && ok;
 }
 
