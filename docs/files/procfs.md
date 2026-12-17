@@ -9,4 +9,36 @@ System-wide entries include `/proc/meminfo`, `/proc/cpuinfo`, `/proc/mounts` and
 `/proc/kmsg`. Programs such as `ps` and `htop` can inspect this state using ordinary file
 operations. [Proc formatting](../../kernel/fs/procfs/format.c) · [Boot entries](../../kernel/fs/ramfs/boot.c)
 
+## Reading another process
+
+A worker's `comm` name belongs to that thread. The process directory shows the
+leader's name. A descriptor link identifies the target process's open file, so
+duplicate sockets share an inode and independent sockets have different inodes.
+Spore checks credentials, dumpability and namespace capabilities for sensitive
+reads. Inspecting another process's descriptors does not grant permission to
+reopen them.
+
+The `maps` reader walks the target's virtual memory areas. File names are captured
+at mapping time. A later rename can leave the old path in the listing. The `smaps`
+reader reports size, page size, resident memory, proportional memory, anonymous
+memory and swap. Proportional memory uses page reference counts, excluding the
+cache's own reference. The rollup combines those counts across the process.
+[Mapping formatter](../../kernel/fs/procfs/maps.c) · [Page accounting](../../kernel/mm/vmm.c)
+
+## Scope of the Linux interfaces
+
+- The socket tables and routing dumps use the caller's network namespace for
+  procfs and the socket's namespace for netlink. Link, IPv4 address and route
+  dumps support the standard diagnostic commands. IPv6 and raw socket tables
+  have headers only. [Socket tables](../../kernel/fs/procfs/net.c) · [Routing messages](../../kernel/net/socket/route.c)
+- Spore exposes one root cgroup. The process and thread lists contain visible
+  IDs. The controller lists are empty. Spore stores and inherits `oom_score_adj`
+  but has no Linux OOM victim selector.
+- Process I/O counters cover read and write calls, including positioned and
+  vector calls. The storage byte counters count ext2 transfers through regular
+  file I/O, including cache hits. Disk statistics count ext2 block transfers.
+  Interrupt statistics count scheduler timer deliveries.
+- The loader supplies no Linux kernel command line. The command line file
+  contains a newline, and the swap table has no devices.
+
 [Process accounting](../../kernel/proc/sched/accounting.c) · [Filesystem routing](vfs.md)

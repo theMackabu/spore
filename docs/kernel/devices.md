@@ -10,5 +10,12 @@ The AArch64 platform maps QEMU's device registers before the kernel starts the d
 | [Virtio block](../../kernel/drivers/virtio_blk.c) | Reads and writes for the [ext2 disk](../files/ext2.md) |
 | [Virtio network](../../kernel/drivers/virtio_net.c) | Ethernet frames exchanged with the [IPv4 stack](../net/ipv4.md) |
 
-Kernel messages also accumulate in a circular buffer readable at `/proc/kmsg`.
+The root-owned `/dev` directory has mode 0755. Shared memory remains writable under
+`/dev/shm` with mode 1777. The fd and standard stream links resolve through the
+caller's `/proc/self/fd` directory. The serial console is `/dev/ttyS0`, with `/dev/ttys0`
+retained as a compatibility link. `/dev/procinfo` links to `/proc/procinfo`.
+
+Kernel messages accumulate in a 16 KiB circular buffer. Both `/proc/kmsg` and
+the Linux syslog syscall expose that buffer to the initial namespaces. The syscall
+supports buffer sizing, reading the latest messages and privileged clearing.
 [Kernel logging](../../kernel/lib/kprintf.c) · [Procfs](../files/procfs.md)

@@ -1,8 +1,14 @@
 # Clocks, system information and randomness
 
 `clock_gettime` uses the architectural counter for monotonic time and the boot epoch for wall
-time. Process and thread CPU clocks report charged ticks. Sleep calls put a thread on a timed
-wait. [Clocks](../../kernel/abi/linux/shared/time/clock.c) · [Sleep](../../kernel/abi/linux/shared/time/sleep.c) · [Scheduling](../processes/threads.md)
+time. Spore has no suspend or clock discipline, so boottime and raw monotonic time use the
+same counter as monotonic time. The coarse clocks round down to 10 ms. The scheduler,
+`/proc/uptime`, process start times and `sysinfo` use that counter even when timer
+interrupts arrive late.
+
+CPU clocks accumulate time at user, kernel and idle transitions. A process clock sums
+the time charged to its threads. The accounting code converts to 100 Hz ticks for
+`times` and `/proc/stat` and to microseconds for `getrusage`. [Clocks](../../kernel/abi/linux/shared/time/clock.c) · [Sleep](../../kernel/abi/linux/shared/time/sleep.c) · [Scheduling](../processes/threads.md)
 
 `uname` returns the configured system name, hostname and release. `sysinfo` reports uptime,
 process count and memory totals. [System information](../../kernel/abi/linux/shared/system/info.c) · [Procfs](../files/procfs.md)
