@@ -706,6 +706,10 @@ static int child_usage_regression(void) {
            getrusage(RUSAGE_CHILDREN, &after) == 0 &&
            usage_usec(after.ru_utime) - usage_usec(before.ru_utime) == used && times(&clocks) >= 0 &&
            clocks.tms_cutime == usage_usec(after.ru_utime) / 10000;
+  if (!ok) {
+    printf("[spore] child wait=%d status=%d user=%ld system=%ld rss=%ld\n", child.result, child.status, (long)used,
+           (long)usage_usec(child.usage.ru_stime), child.usage.ru_maxrss);
+  }
   printf("[spore] child resource usage: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }
