@@ -1,0 +1,162 @@
+#include "proc/timer.h"
+#include "abi/linux/shared/layout.h"
+#include "abi/linux/shared/open.h"
+#include "abi/linux/shared/usercopy.h"
+#include "handlers.h"
+#include "proc/domain.h"
+#include "proc/epoll.h"
+#include "proc/fd.h"
+#include "proc/poll.h"
+#include "proc/thread.h"
+
+enum {
+  EAGAIN = 11,
+  EINVAL = 22,
+  EFAULT = 14,
+  EBADF = 9,
+  NONBLOCK = 04000,
+  REALTIME = 0,
+  MONOTONIC = 1,
+  BOOTTIME = 7,
+  ABSOLUTE = 1,
+  CANCEL_ON_SET = 2
+};
+constexpr uint64_t SECOND = 1000000000;
+struct itimerspec64 {
+  struct timespec64 interval, value;
+};
+static struct open_file *timerfds;
+
+static uint64_t nanoseconds(struct timespec64 ts) {
+  if ((uint64_t)ts.tv_sec > (UINT64_MAX - ts.tv_nsec) / SECOND) { return UINT64_MAX; }
+  return ts.tv_sec * SECOND + ts.tv_nsec;
+}
+
+static struct timespec64 split_time(uint64_t ns) {
+  return (struct timespec64){ns / SECOND, ns % SECOND};
+}
+
+static uint64_t timer_now(const struct interval_timer *timer) {
+  return nanoseconds(syscall_wall_time(timer->clock == REALTIME));
+}
+
+// Advance from the previous deadline so a late scheduler tick neither
+// loses periodic expirations nor shifts the phase of the next interval.
+static uint64_t expire(struct interval_timer *timer, uint64_t now) {
+  if (!timer->deadline || now < timer->deadline) { return 0; }
+  if (!timer->interval) {
+    timer->deadline = 0;
+    return 1;
+  }
+  uint64_t count = 1 + (now - timer->deadline) / timer->interval;
+  if (count > (UINT64_MAX - timer->deadline) / timer->interval) {
+    timer->deadline = 0;
+  } else {
+    timer->deadline += count * timer->interval;
+  }
+  return count;
+}
+
+static int get_time(struct interval_timer *timer, uint64_t addr) {
+  uint64_t now = timer_now(timer);
+  struct itimerspec64 result = {split_time(timer->interval),
+                                split_time(timer->deadline > now ? timer->deadline - now : 0)};
+  return syscall_user_writable(addr, sizeof(result)) &&
+             vmm_copy_to_user(syscall_active_as(), addr, &result, sizeof(result))
+           ? 0
+           : -EFAULT;
+}
+
+static int set_time(struct interval_timer *timer, unsigned flags, uint64_t addr, uint64_t old) {
+  struct itimerspec64 next;
+  if (!syscall_user_readable(addr, sizeof(next)) ||
+      !vmm_copy_from_user(syscall_active_as(), &next, addr, sizeof(next))) {
+    return -EFAULT;
+  }
+  if (next.value.tv_sec < 0 || next.interval.tv_sec < 0 || (uint64_t)next.value.tv_nsec >= SECOND ||
+      (uint64_t)next.interval.tv_nsec >= SECOND) {
+    return -EINVAL;
+  }
+  if (old && get_time(timer, old)) { return -EFAULT; }
+  uint64_t deadline = nanoseconds(next.value);
+  if (deadline && !(flags & ABSOLUTE)) {
+    uint64_t now = timer_now(timer);
+    deadline = deadline > UINT64_MAX - now ? UINT64_MAX : now + deadline;
+  }
+  timer->deadline = deadline;
+  timer->interval = nanoseconds(next.interval);
+  return 0;
+}
+
+int sys_timerfd_create(int clock, unsigned flags) {
+  if (flags & ~(NONBLOCK | LINUX_O_CLOEXEC)) { return -EINVAL; }
+  if (clock != MONOTONIC && clock != REALTIME && clock != BOOTTIME) { return -EINVAL; }
+  struct open_file *f = cell_alloc_open_file();
+  if (!f) { return -23; }
+  f->type = OPEN_TIMERFD;
+  f->flags = LINUX_O_RDWR | (flags & NONBLOCK);
+  f->timer.schedule.clock = clock;
+  f->timer.next = timerfds;
+  f->timer.link = &timerfds;
+  if (timerfds) { timerfds->timer.link = &f->timer.next; }
+  timerfds = f;
+  return cell_install_fd(cell_current_domain_internal(), f, flags & LINUX_O_CLOEXEC);
+}
+
+void cell_timerfd_close(struct open_file *f) {
+  *f->timer.link = f->timer.next;
+  if (f->timer.next) { f->timer.next->timer.link = f->timer.link; }
+}
+
+bool cell_timerfd_ready(struct open_file *f) {
+  const struct interval_timer *timer = &f->timer.schedule;
+  return f->timer.ticks || (timer->deadline && timer_now(timer) >= timer->deadline);
+}
+
+static bool update_timerfd(struct open_file *f) {
+  struct interval_timer *timer = &f->timer.schedule;
+  if (timer->deadline) {
+    uint64_t n = expire(timer, timer_now(timer));
+    f->timer.ticks = n > UINT64_MAX - f->timer.ticks ? UINT64_MAX : f->timer.ticks + n;
+  }
+  return f->timer.ticks != 0;
+}
+
+void cell_expire_timers(void) {
+  for (struct open_file *f = timerfds; f; f = f->timer.next) {
+    if (!f->timer.ticks && update_timerfd(f)) { cell_epoll_file_changed(f); }
+  }
+}
+
+int sys_timerfd_settime(int fd, unsigned flags, uint64_t addr, uint64_t old) {
+  if (flags & ~(ABSOLUTE | CANCEL_ON_SET)) { return -EINVAL; }
+  struct open_file *f = cell_fd_file(fd);
+  if (!f || f->type != OPEN_TIMERFD) { return f ? -EINVAL : -EBADF; }
+  if (!f->timer.ticks && update_timerfd(f)) { cell_epoll_file_changed(f); }
+  int rc = set_time(&f->timer.schedule, flags, addr, old);
+  if (!rc) {
+    f->timer.ticks = 0;
+    cell_epoll_file_changed(f);
+    cell_wake_poll_waiters_internal();
+  }
+  return rc;
+}
+
+int sys_timerfd_gettime(int fd, uint64_t addr) {
+  struct open_file *f = cell_fd_file(fd);
+  if (!f || f->type != OPEN_TIMERFD) { return f ? -EINVAL : -EBADF; }
+  if (!f->timer.ticks && update_timerfd(f)) { cell_epoll_file_changed(f); }
+  return get_time(&f->timer.schedule, addr);
+}
+
+int cell_timerfd_read(int fd, struct open_file *f, uint64_t buf, uint64_t len, struct trap_frame *frame) {
+  if (len < 8) { return -EINVAL; }
+  if (!update_timerfd(f)) {
+    if (!frame || (f->flags & NONBLOCK)) { return -EAGAIN; }
+    return cell_retry_on_io(fd, false, 0, frame);
+  }
+  if (!vmm_copy_to_user(syscall_active_as(), buf, &f->timer.ticks, 8)) { return -EFAULT; }
+  f->timer.ticks = 0;
+  cell_epoll_file_changed(f);
+  return 8;
+}

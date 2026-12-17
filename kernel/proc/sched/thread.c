@@ -277,6 +277,7 @@ void cell_timer_tick(struct trap_frame *frame, bool from_lower_el) {
   uint64_t ticks = cell_account_tick(cpu);
   if (cpu == 0) {
     cell_expire_real_timers(ticks);
+    cell_expire_timers();
     wake_timer_waiters(ticks);
     net_poll();
     cell_socket_timer_tick(ticks);

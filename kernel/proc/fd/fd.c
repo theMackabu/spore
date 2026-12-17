@@ -69,6 +69,7 @@ void cell_release_open_file(struct open_file *file) {
       socket_unregister(file);
     }
     if (file->type == OPEN_PIDFD) { cell_pidfd_close(file); }
+    if (file->type == OPEN_TIMERFD) { cell_timerfd_close(file); }
     if (file->type == OPEN_SIGNALFD) { cell_signalfd_close(); }
     if (file->type == OPEN_URING) { uring_release(&file->ring); }
     if (file->type == OPEN_VFS || file->type == OPEN_PIPE) { fsnotify_closed(file); }
@@ -372,6 +373,10 @@ bool cell_file_stat(struct open_file *file, struct vfs_node *out) {
   }
   if (file->type == OPEN_PIDFD) {
     *out = (struct vfs_node){.ino = file->file_id, .mode = 0100700, .links_count = 1, .dev_id = VFS_DEV_PIDFS};
+    return true;
+  }
+  if (file->type == OPEN_TIMERFD || file->type == OPEN_EVENTFD || file->type == OPEN_SIGNALFD) {
+    *out = (struct vfs_node){.ino = file->file_id, .mode = 0600, .links_count = 1, .dev_id = 5};
     return true;
   }
   if (file->type == OPEN_INOTIFY) {

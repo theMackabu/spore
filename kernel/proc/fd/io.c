@@ -154,7 +154,7 @@ int64_t cell_fd_write(int fd, uint64_t buf, uint64_t len, struct trap_frame *fra
   struct domain *domain = cell_current_domain_internal();
   struct open_file *file = cell_file_at(domain, fd);
   if (file == NULL) { return -9; }
-  if (file->type == OPEN_PIDFD) { return -EINVAL; }
+  if (file->type == OPEN_PIDFD || file->type == OPEN_TIMERFD) { return -EINVAL; }
   if (file->type == OPEN_VFS && !linux_open_writable(file->flags)) { return -9; }
   if (file->type == OPEN_SOCKET && file->socket_proto != IPPROTO_TCP) { return cell_fd_dgram_send(fd, buf, len); }
   if (!len && !(file->type == OPEN_UNIX_STREAM && cell_pipe_is_packet(file->unix_tx_pipe))) { return 0; }
@@ -204,6 +204,7 @@ int64_t cell_fd_read(int fd, uint64_t buf, uint64_t len, struct trap_frame *fram
   struct open_file *file = cell_file_at(domain, fd);
   if (file == NULL) { return -9; }
   if (file->type == OPEN_PIDFD) { return -EINVAL; }
+  if (file->type == OPEN_TIMERFD) { return cell_timerfd_read(fd, file, buf, len, frame); }
   if (file->type == OPEN_SIGNALFD) { return cell_signalfd_read(cell_current_thread_internal(), file, buf, len, frame); }
   if (file->type == OPEN_EVENTFD) { return cell_eventfd_io(domain, file, buf, len, false, frame); }
   if (file->type == OPEN_INOTIFY) { return inotify_read(domain, file, buf, len, frame); }

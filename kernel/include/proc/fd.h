@@ -6,6 +6,7 @@
 #include "net/route.h"
 #include "net/unix.h"
 #include "proc/limits.h"
+#include "proc/timer.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -31,6 +32,7 @@ enum open_file_type {
   OPEN_UNIX_LISTENER,
   OPEN_EPOLL,
   OPEN_EVENTFD,
+  OPEN_TIMERFD,
   OPEN_SIGNALFD,
   OPEN_INOTIFY,
   OPEN_URING,
@@ -185,6 +187,11 @@ struct open_file {
       int id;
       bool thread, exited;
     } pidfd;
+    struct {
+      struct interval_timer schedule;
+      uint64_t ticks;
+      struct open_file *next, **link;
+    } timer;
     uint64_t signalfd_mask;
     struct inotify_state *inotify;
     struct uring ring;

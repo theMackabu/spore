@@ -33,6 +33,7 @@
 #include "proc/signalfd.h"
 #include "proc/snapshot.h"
 #include "proc/thread.h"
+#include "proc/timer.h"
 #include "proc/trace.h"
 #include "proc/user_namespace.h"
 #include "proc/uts.h"
@@ -242,6 +243,9 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_TEE] = &&l_tee,
     [SYS_SENDMMSG] = &&l_sendmmsg,
     [SYS_RECVMMSG] = &&l_recvmmsg,
+    [SYS_TIMERFD_CREATE] = &&l_timerfd_create,
+    [SYS_TIMERFD_SETTIME] = &&l_timerfd_settime,
+    [SYS_TIMERFD_GETTIME] = &&l_timerfd_gettime,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -697,6 +701,12 @@ l_sendmmsg:
   return sys_sendmmsg(f, a0, a1, a2, a3);
 l_recvmmsg:
   return sys_recvmmsg(f, a0, a1, a2, a3, a4);
+l_timerfd_create:
+  return sys_timerfd_create((int)a0, (unsigned)a1);
+l_timerfd_settime:
+  return sys_timerfd_settime((int)a0, (unsigned)a1, a2, a3);
+l_timerfd_gettime:
+  return sys_timerfd_gettime((int)a0, a1);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

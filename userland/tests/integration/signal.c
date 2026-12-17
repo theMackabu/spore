@@ -14,6 +14,7 @@
 #include <sys/signalfd.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
+#include <sys/timerfd.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -602,12 +603,39 @@ static int timed_wait_signal(void) {
   return ok;
 }
 
+static int timer_descriptors(void) {
+  int fd = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+  int ep = epoll_create1(0);
+  uint64_t expirations;
+  struct epoll_event event = {.events = EPOLLIN | EPOLLET};
+  struct itimerspec timer = {.it_value = {.tv_nsec = 10000000}, .it_interval = {.tv_nsec = 1000000}}, old;
+  int ok = fd >= 0 && ep >= 0 && read(fd, &expirations, 8) == -1 && errno == EAGAIN &&
+           !epoll_ctl(ep, EPOLL_CTL_ADD, fd, &event) && !timerfd_settime(fd, 0, &timer, &old) && !old.it_value.tv_sec &&
+           !old.it_value.tv_nsec && epoll_wait(ep, &event, 1, 1000) == 1;
+  usleep(20000);
+  int alias = dup(fd);
+  ok = ok && read(alias, &expirations, 8) == 8 && expirations > 1 && !timerfd_gettime(fd, &old) &&
+       old.it_interval.tv_nsec == 1000000 && !timerfd_settime(fd, 0, &(struct itimerspec){0}, NULL) &&
+       read(alias, &expirations, 8) == -1 && errno == EAGAIN;
+  close(ep);
+  close(fd);
+  close(alias);
+  fd = timerfd_create(CLOCK_BOOTTIME, 0);
+  timer.it_interval.tv_nsec = 0;
+  ok = ok && !timerfd_settime(fd, 0, &timer, NULL) && read(fd, &expirations, 8) == 8 && expirations == 1 &&
+       !timerfd_settime(fd, TFD_TIMER_ABSTIME, &timer, NULL) && read(fd, &expirations, 8) == 8 && expirations == 1;
+  close(fd);
+  printf("[spore] timerfd periodic, absolute and epoll: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_signal_suite(void) {
   struct timespec timeout = {.tv_sec = 1};
-  return queued_signals() && timed_wait_signal() && signalfd_child_exit() && parent_death_notification() &&
-         child_signal_notification() && vector_probe_fallback() && absolute_sleep_regression() &&
-         interval_timer_regression() && signal_mask_regression() && temporary_mask_regression() &&
-         thread_signal_suspend() && signal_altstack_regression() && signal_interrupted_read_regression() &&
-         signal_restart_read_regression() && signal_restart_futex_regression(&timeout) &&
-         signal_restart_futex_regression(NULL) && signal_nested_regression();
+  return timer_descriptors() && queued_signals() && timed_wait_signal() && signalfd_child_exit() &&
+         parent_death_notification() && child_signal_notification() && vector_probe_fallback() &&
+         absolute_sleep_regression() && interval_timer_regression() && signal_mask_regression() &&
+         temporary_mask_regression() && thread_signal_suspend() && signal_altstack_regression() &&
+         signal_interrupted_read_regression() && signal_restart_read_regression() &&
+         signal_restart_futex_regression(&timeout) && signal_restart_futex_regression(NULL) &&
+         signal_nested_regression();
 }
