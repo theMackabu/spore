@@ -18,4 +18,10 @@ retained as a compatibility link. `/dev/procinfo` links to `/proc/procinfo`.
 Kernel messages accumulate in a 16 KiB circular buffer. Both `/proc/kmsg` and
 the Linux syslog syscall expose that buffer to the initial namespaces. The syscall
 supports buffer sizing, reading the latest messages and privileged clearing.
-[Kernel logging](../../kernel/lib/kprintf.c) · [Procfs](../files/procfs.md)
+
+The `/dev/kmsg` character device returns one record per read, including priority,
+sequence number and microseconds since boot. Each open file tracks its own
+position. Use `O_NONBLOCK` to get `EAGAIN` at the end of the log. If unread
+records have been overwritten, a read returns `EPIPE` and the next read starts
+at the oldest retained record. Routine exec and exit calls do not log messages.
+[Kernel log](../../kernel/lib/klog.c) · [Device reads and writes](../../kernel/proc/fd/kmsg.c) · [Procfs](../files/procfs.md)

@@ -38,7 +38,13 @@ cache's own reference. The rollup combines those counts across the process.
   vector calls. The storage byte counters count ext2 transfers through regular
   file I/O, including cache hits. Disk statistics count ext2 block transfers.
   Interrupt statistics count scheduler timer deliveries.
-- The loader supplies no Linux kernel command line. The command line file
-  contains a newline, and the swap table has no devices.
+- `/proc/version` uses the Linux version prefix and reports the Spore release.
+  `/proc/cmdline` shows the Limine command line. When the loader supplies none,
+  the kernel reports the initial executable as `init=PATH`.
+- `/proc/sys/fs/file-max` reports the system-wide open file pool capacity chosen
+  at boot. A process's descriptor limit is listed separately in `/proc/self/limits`.
+- `/proc/kallsyms` lists names and types with addresses masked for all readers.
+  Native kernels use the linked ELF symbol table. The hosted Wasm kernel uses
+  its compiled kernel archive. [Symbol generation](../../tools/build/lib.rs)
 
 [Process accounting](../../kernel/proc/sched/accounting.c) · [Filesystem routing](vfs.md)
