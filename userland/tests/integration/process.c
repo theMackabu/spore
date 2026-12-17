@@ -180,10 +180,36 @@ static int exec_unlinked_alias(void) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
 
+static int cpu_affinity(void) {
+  cpu_set_t saved, one, check;
+  if (sched_getaffinity(0, sizeof(saved), &saved)) { return 0; }
+  CPU_ZERO(&one);
+  if (sched_setaffinity(0, sizeof(one), &one) != -1 || errno != EINVAL) { return 0; }
+  unsigned int current;
+  if (syscall(SYS_getcpu, &current, NULL, NULL)) { return 0; }
+  int cpu = current;
+  for (int i = 0; i < 64; ++i) {
+    if (i != (int)current && CPU_ISSET(i, &saved)) {
+      cpu = i;
+      break;
+    }
+  }
+  CPU_SET(cpu, &one);
+  if (sched_setaffinity(0, sizeof(one), &one)) { return 0; }
+  int ok = !syscall(SYS_getcpu, &current, NULL, NULL) && (int)current == cpu;
+  pid_t child = fork();
+  if (!child) {
+    _exit(sched_getaffinity(0, sizeof(check), &check) || CPU_COUNT(&check) != 1 || !CPU_ISSET(cpu, &check));
+  }
+  int status;
+  ok = ok && child > 0 && waitpid(child, &status, 0) == child && !status;
+  return !sched_setaffinity(0, sizeof(saved), &saved) && ok;
+}
+
 static int scheduling_queries(void) {
   struct sched_param param = {.sched_priority = 12};
-  return sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) && !param.sched_priority &&
-         sched_getscheduler(-1) == -1 && errno == EINVAL;
+  return cpu_affinity() && sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) &&
+         !param.sched_priority && sched_getscheduler(-1) == -1 && errno == EINVAL;
 }
 
 static int clone3_pidfd(void) {

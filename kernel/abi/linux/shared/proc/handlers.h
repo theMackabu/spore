@@ -22,7 +22,8 @@ int64_t sys_clone(struct trap_frame *frame, uint64_t flags, uint64_t newsp, uint
                   uint64_t child_tid);
 int64_t sys_futex(struct trap_frame *frame, uint64_t uaddr, uint64_t op, uint64_t val, uint64_t timeout,
                   uint64_t uaddr2, uint32_t bitset);
-int64_t sys_sched_getaffinity(uint64_t mask, uint64_t len);
+int64_t sys_sched_getaffinity(int tid, uint64_t mask, uint64_t len);
+int64_t sys_sched_setaffinity(struct trap_frame *frame, int tid, uint64_t mask, uint64_t len);
 int cell_rt_sigaction(int signal, uint64_t act_addr, uint64_t old_addr, uint64_t sigset_size);
 int64_t sys_sigaltstack(struct trap_frame *frame, uint64_t new_addr, uint64_t old_addr);
 int64_t sys_rt_sigtimedwait(struct trap_frame *frame, uint64_t set, uint64_t info, uint64_t timeout, uint64_t size);

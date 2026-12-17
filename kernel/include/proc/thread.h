@@ -125,6 +125,7 @@ struct thread {
   char comm[16];
   uint32_t fsuid, fsgid;
   int running_cpu;
+  uint64_t affinity;
   struct cpu_time cpu_time;
   uint64_t minor_faults, major_faults;
   uint64_t start_ticks;
@@ -187,4 +188,5 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader);
 struct thread *cell_find_thread(int tid);
 struct thread *cell_thread_for_domain(const struct domain *domain);
 
+uint64_t cell_online_cpus(void);
 int cell_current_tid(void);

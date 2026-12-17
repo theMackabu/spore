@@ -46,6 +46,14 @@ size_t cell_thread_slot_limit(void) {
   return thread_slot_limit;
 }
 
+uint64_t cell_online_cpus(void) {
+  uint64_t mask = 0;
+  for (unsigned i = 0; i < smp_possible_cpu_count(); ++i) {
+    if (smp_cpu_online(i)) { mask |= 1ull << i; }
+  }
+  return mask;
+}
+
 int cell_current_tid(void) {
   struct thread *thread = cell_current_thread_internal();
   return thread == NULL ? 0 : thread->tid;
@@ -89,6 +97,7 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader) {
       threads[i].running_cpu = -1;
       threads[i].domain = domain;
       const struct thread *parent = cell_current_thread_internal();
+      threads[i].affinity = parent ? parent->affinity : UINT64_MAX;
       threads[i].fsuid = parent ? parent->fsuid : domain->euid;
       threads[i].fsgid = parent ? parent->fsgid : domain->egid;
       threads[i].capabilities = parent ? parent->capabilities : cell_initial_caps();
@@ -223,7 +232,8 @@ static void schedule(struct trap_frame *frame, bool saved) {
       struct thread *candidate = &threads[slot++];
       if (candidate->state == THREAD_BLOCKED) { pending = true; }
       if (candidate->state != THREAD_RUNNABLE) { continue; }
-      if (candidate->running_cpu >= 0 && candidate->running_cpu != (int)cpu) {
+      if (!(candidate->affinity & (1ull << cpu)) ||
+          (candidate->running_cpu >= 0 && candidate->running_cpu != (int)cpu)) {
         pending = true;
         continue;
       }
@@ -244,6 +254,15 @@ static void schedule(struct trap_frame *frame, bool saved) {
       saved = true;
     }
     cell_account_mode(CPU_IDLE);
+    // If a sole runnable task just moved its mask off this CPU, publish
+    // its saved context before waiting for work on the old CPU.
+    if (current_thread && current_thread->running_cpu == (int)cpu && !(current_thread->affinity & (1ull << cpu))) {
+      current_thread->running_cpu = -1;
+      smp_set_current_thread_slot(cpu, NULL);
+      current_thread = NULL;
+      old_domain = NULL;
+      smp_notify();
+    }
     smp_set_scheduler_waiting(cpu, true);
 #ifdef __wasm__
     if (current_thread && current_thread->running_cpu == (int)cpu) { current_thread->running_cpu = -1; }

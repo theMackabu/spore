@@ -268,6 +268,29 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_u64(dst, cap, &len, domain->refcount);
   proc_append_str(dst, cap, &len, "\nPPid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->parent_id));
+  uint64_t cpus = cell_online_cpus() & (thread ? thread->affinity : UINT64_MAX);
+  proc_append_str(dst, cap, &len, "\nCpus_allowed:\t");
+  if (cpus >> 32) {
+    proc_append_hex_digits(dst, cap, &len, cpus >> 32, 8);
+    proc_append_char(dst, cap, &len, ',');
+  }
+  proc_append_hex_digits(dst, cap, &len, (uint32_t)cpus, 8);
+  proc_append_str(dst, cap, &len, "\nCpus_allowed_list:\t");
+  bool first = true;
+  for (int i = 0; i < 64; ++i) {
+    if (!(cpus & (1ull << i))) { continue; }
+    if (!first) { proc_append_char(dst, cap, &len, ','); }
+    first = false;
+    int start = i;
+    while (i < 63 && (cpus & (1ull << (i + 1)))) {
+      ++i;
+    }
+    proc_append_u64(dst, cap, &len, start);
+    if (i != start) {
+      proc_append_char(dst, cap, &len, '-');
+      proc_append_u64(dst, cap, &len, i);
+    }
+  }
   proc_append_str(dst, cap, &len, "\nTracerPid:\t");
   proc_append_u64(dst, cap, &len, thread && thread->trace.parent ? pidns_local(task->view, thread->trace.parent) : 0);
   struct user_namespace *view = cell_current_domain_internal()->user_ns;

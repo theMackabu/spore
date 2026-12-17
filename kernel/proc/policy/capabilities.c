@@ -7,7 +7,7 @@ static const uint32_t supported = (1u << CAP_CHOWN) | (1u << CAP_DAC_OVERRIDE) |
                                   (1u << CAP_FOWNER) | (1u << CAP_FSETID) | (1u << CAP_KILL) | (1u << CAP_SETGID) |
                                   (1u << CAP_SETUID) | (1u << CAP_SETPCAP) | (1u << CAP_NET_ADMIN) |
                                   (1u << CAP_SYS_CHROOT) | (1u << CAP_SYS_PTRACE) | (1u << CAP_SYS_ADMIN) |
-                                  (1u << CAP_SYS_BOOT) | (1u << CAP_SYS_RESOURCE);
+                                  (1u << CAP_SYS_BOOT) | (1u << CAP_SYS_NICE) | (1u << CAP_SYS_RESOURCE);
 
 struct linux_caps cell_initial_caps(void) {
   return (struct linux_caps){.effective = supported, .permitted = supported, .bounding = supported};

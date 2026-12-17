@@ -251,6 +251,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_TIMER_GETOVERRUN] = &&l_timer_getoverrun,
     [SYS_TIMER_SETTIME] = &&l_timer_settime,
     [SYS_TIMER_DELETE] = &&l_timer_delete,
+    [SYS_SCHED_SETAFFINITY] = &&l_sched_setaffinity,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -617,8 +618,7 @@ l_sched_getparam:
 l_getcpu:
   return sys_getcpu(a0, a1);
 l_sched_getaffinity:
-  if ((int)a0 && !cell_find_thread(pidns_global(pidns_current(), (int)a0))) { return -3; }
-  return sys_sched_getaffinity(a2, a1);
+  return sys_sched_getaffinity((int)a0, a2, a1);
 l_set_tid_address:
   return cell_set_tid_address_current(a0);
 l_ioctl:
@@ -722,6 +722,8 @@ l_timer_settime:
   return sys_timer_settime(a0, a1, a2, a3);
 l_timer_delete:
   return sys_timer_delete(a0);
+l_sched_setaffinity:
+  return sys_sched_setaffinity(f, (int)a0, a2, a1);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

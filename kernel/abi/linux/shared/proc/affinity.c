@@ -1,24 +1,51 @@
 #include "abi/linux/shared/usercopy.h"
 #include "arch/smp.h"
 #include "handlers.h"
-#include "lib/mem.h"
+#include "proc/domain.h"
+#include "proc/pid_namespace.h"
+#include "proc/thread.h"
 
-enum { EINVAL = 22, EFAULT = 14 };
+enum { EINVAL = 22, EFAULT = 14, ESRCH = 3, EPERM = 1 };
+static_assert(SPORE_BOOT_CPU_MAX <= 64);
 
-int64_t sys_sched_getaffinity(uint64_t mask, uint64_t len) {
-  constexpr int AFFINITY_WORDS = (SPORE_BOOT_CPU_MAX + 63u) / 64u;
-  uint32_t possible = smp_possible_cpu_count();
-  if (possible == 0) { possible = 1; }
-  if (possible > SPORE_BOOT_CPU_MAX) { possible = SPORE_BOOT_CPU_MAX; }
-  size_t bytes = ((size_t)(possible + 63u) / 64u) * sizeof(uint64_t);
-  if (len < bytes || !syscall_user_writable(mask, bytes)) { return -(int64_t)EINVAL; }
+static struct thread *lookup(int tid) {
+  return !tid ? cell_current_thread_internal() : cell_find_thread(pidns_global(pidns_current(), tid));
+}
 
-  uint64_t out[AFFINITY_WORDS];
-  kmemset(out, 0, sizeof(out));
-  for (uint32_t cpu = 0; cpu < possible; ++cpu) {
-    if (smp_cpu_online(cpu)) { out[cpu / 64u] |= 1ull << (cpu % 64u); }
+int64_t sys_sched_getaffinity(int tid, uint64_t mask, uint64_t len) {
+  if (tid < 0 || len < 8 || len % 8) { return -EINVAL; }
+  struct thread *t = lookup(tid);
+  if (!t) { return -ESRCH; }
+  uint64_t out = t->affinity & cell_online_cpus();
+  return syscall_user_writable(mask, sizeof(out)) && vmm_copy_to_user(syscall_active_as(), mask, &out, sizeof(out))
+           ? 8
+           : -EFAULT;
+}
+
+int64_t sys_sched_setaffinity(struct trap_frame *frame, int tid, uint64_t mask, uint64_t len) {
+  if (tid < 0 || !len) { return -EINVAL; }
+  struct thread *t = lookup(tid);
+  if (!t) { return -ESRCH; }
+  const struct domain *self = cell_current_domain_internal();
+  if (self->euid != t->domain->uid && self->euid != t->domain->euid &&
+      !cell_ns_capable(t->domain->user_ns, CAP_SYS_NICE)) {
+    return -EPERM;
   }
-  return vmm_copy_to_user(syscall_active_as(), mask, out, bytes) ? (int64_t)bytes : -(int64_t)EFAULT;
+  uint64_t cpus = 0;
+  if (len > sizeof(cpus)) { len = sizeof(cpus); }
+  if (!syscall_user_readable(mask, len) || !vmm_copy_from_user(syscall_active_as(), &cpus, mask, len)) {
+    return -EFAULT;
+  }
+  cpus &= cell_online_cpus();
+  if (!cpus) { return -EINVAL; }
+  t->affinity = cpus;
+  smp_notify();
+  if (t == cell_current_thread_internal() && !(cpus & (1ull << smp_current_cpu())) && !t->trace.syscalls) {
+    trap_set_result(frame, 0);
+    cell_schedule(frame);
+    return CELL_SWITCHED;
+  }
+  return 0;
 }
 
 int64_t sys_getcpu(uint64_t cpu_addr, uint64_t node_addr) {

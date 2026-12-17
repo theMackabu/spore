@@ -18,6 +18,7 @@ enum linux_capability {
   CAP_SYS_CHROOT = 18,
   CAP_SYS_ADMIN = 21,
   CAP_SYS_BOOT = 22,
+  CAP_SYS_NICE = 23,
   CAP_SYS_RESOURCE = 24,
 };
 

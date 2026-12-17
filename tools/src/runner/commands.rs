@@ -16,6 +16,7 @@ pub(super) const COMMANDS: &[&str] = &[
     "echo full > /dev/full\n",
     "cat /etc/motd\n",
     "uname -a\n",
+    "taskset -c 0 /bin/sh -c 'taskset -pc $$' | grep -q 'list: 0$' || echo __SPORE\"\"_SHELL_CHECK_FAIL_TASKSET__\n",
     "test /var/run -ef /run && grep -q ' / ' /etc/mtab && [[ :$PATH: != *:.:* && :$PATH: != *::* ]] || echo __SPORE\"\"_SHELL_CHECK_FAIL_LOGIN_PATHS__\n",
     "test -r /etc/localtime && test \"$(TZ=Asia/Tokyo date +%Z)\" = JST && test \"$(locale charmap)\" = UTF-8 || echo __SPORE\"\"_SHELL_CHECK_FAIL_LOCALE__\n",
     "test \"$(getconf PAGESIZE)\" = 4096 && ldd /bin/bash | grep -q libc && dmesg | grep -q kernel || echo __SPORE\"\"_SHELL_CHECK_FAIL_DIAGNOSTICS__\n",
