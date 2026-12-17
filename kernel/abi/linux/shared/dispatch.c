@@ -317,11 +317,9 @@ l_nanosleep:
 l_clock_nanosleep:
   return sys_clock_nanosleep(f, a0, a1, a2, a3);
 l_exit:
-  kprintf("[kernel] exit(%d)\n", (int)a0);
   cell_exit_thread_current((int)a0, f);
   return SYSCALL_SWITCHED;
 l_exit_group:
-  kprintf("[kernel] exit_group(%d)\n", (int)a0);
   cell_exit_group_current((int)a0, f);
   return SYSCALL_SWITCHED;
 l_getpid:

@@ -1,5 +1,4 @@
 #include "init/app.h"
-#include "lib/kprintf.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
 #include "proc/futex.h"
@@ -46,7 +45,6 @@ void cell_exit_thread_current(int status, struct trap_frame *frame) {
     finish_exit(thread, frame);
     return;
   }
-  kprintf("[kernel] exit(%d) tid=%d\n", status, thread->tid);
   for (size_t i = 0; i < cell_thread_slot_limit(); ++i) {
     struct thread *sibling = cell_thread_slot(i);
     if (sibling && sibling != thread && sibling->domain == domain &&

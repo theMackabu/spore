@@ -5,7 +5,6 @@
 #include "fs/vfs.h"
 #include "handlers.h"
 #include "init/app.h"
-#include "lib/kprintf.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
 #include "mm/vma.h"
@@ -400,7 +399,6 @@ int64_t sys_execve(struct trap_frame *frame, uint64_t path_addr, uint64_t argv_a
     ret = -(int64_t)EINVAL;
     goto out_scratch;
   }
-  kprintf("[kernel] execve %s\n", path);
   if (!cell_exec_replace(&new_as, &new_vmas, elf.runtime_entry, user_sp, frame, exe_name, argv, argc)) {
     vmm_destroy(&new_as);
     vma_list_destroy(&new_vmas);
