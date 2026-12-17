@@ -3,6 +3,26 @@
 #include "arch/smp.h"
 #include "mm/vmm.h"
 
+void aarch64_sync_code(const void *addr, uint64_t bytes) {
+#if __STDC_HOSTED__
+  (void)addr;
+  (void)bytes;
+#else
+  uint64_t ctr;
+  __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
+  if (!(ctr & (1ull << 28))) {
+    uintptr_t line = 4ull << ((ctr >> 16) & 15);
+    uintptr_t end = (uintptr_t)addr + bytes;
+    for (uintptr_t p = (uintptr_t)addr & ~(line - 1); p < end; p += line) {
+      __asm__ volatile("dc cvau, %0" ::"r"(p) : "memory");
+    }
+  }
+  __asm__ volatile("dsb ish" ::: "memory");
+  if (!(ctr & (1ull << 29))) { __asm__ volatile("ic ialluis; dsb ish" ::: "memory"); }
+  __asm__ volatile("isb" ::: "memory");
+#endif
+}
+
 void aarch64_publish_table(uint64_t *slot, uint64_t descriptor) {
 #if !__STDC_HOSTED__
   __asm__ volatile("dsb ishst" ::: "memory");

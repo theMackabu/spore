@@ -10,6 +10,7 @@
 #include "proc/accounting.h"
 #include "proc/memory.h"
 #include "proc/signal.h"
+#include "proc/trace.h"
 
 enum {
   EC_UNKNOWN = 0x00,
@@ -17,6 +18,7 @@ enum {
   EC_SYS64 = 0x18,
   EC_SVE = 0x19,
   EC_SME = 0x1d,
+  EC_STEP = 0x32,
   EC_BRK_A64 = 0x3c,
   SIGTRAP = 5,
   SIGILL = 4,
@@ -54,7 +56,8 @@ void handle_unhandled_exception(void) {
 
 static void lower_sync(struct trap_frame *frame) {
   uint64_t ec = (frame->esr_el1 >> 26) & 0x3f;
-  if (ec == EC_BRK_A64) {
+  if (ec == EC_BRK_A64 || ec == EC_STEP) {
+    if (trace_trap(frame, ec == EC_STEP)) { return; }
     cell_signal_current_fault(SIGTRAP, frame, frame->elr_el1, 1);
     return;
   }

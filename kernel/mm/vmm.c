@@ -16,6 +16,7 @@
 #include "lib/mem.h"
 #include "mm/file_page.h"
 #include "mm/pmm.h"
+#include "mm/pool.h"
 
 enum {
   PTE_VALID = 1ull << 0,
@@ -132,6 +133,81 @@ static uint64_t *leaf_for_va(const struct user_address_space *as, uint64_t va) {
   return va < USER_VA_LIMIT ? walk_to_leaf(as, va, &shift) : NULL;
 }
 
+// Keep the original RX page intact. A debugger can only select a breakpoint
+// or the original instruction, never supply arbitrary executable bytes.
+struct text_shadow {
+  struct text_shadow *next;
+  uint64_t va, original;
+};
+static struct object_pool shadows;
+
+static void replace_text_page(uint64_t *pte, uint64_t va, uint64_t entry) {
+  store_leaf(pte, 0);
+  tlb_flush_va(va);
+  store_leaf(pte, entry);
+  tlb_flush_va(va);
+}
+
+void vmm_restore_text(struct user_address_space *as, uint64_t start, uint64_t end) {
+  struct text_shadow **link = &as->shadows;
+  while (*link) {
+    struct text_shadow *s = *link;
+    if (s->va >= end || s->va + PAGE_SIZE <= start) {
+      link = &s->next;
+      continue;
+    }
+    uint64_t *pte = leaf_for_va(as, s->va);
+    uint64_t copy = *pte & PTE_ADDR_MASK;
+    replace_text_page(pte, s->va, s->original);
+    pmm_free_page(copy);
+    *link = s->next;
+    pool_free(&shadows, s);
+  }
+}
+
+#if defined(__aarch64__) || __STDC_HOSTED__
+bool vmm_text_breakpoint(struct user_address_space *as, uint64_t va, uint32_t value) {
+  constexpr uint32_t brk = 0xd4200000;
+  uint64_t *pte = leaf_for_va(as, va);
+  if ((va & 3) || !pte ||
+      (*pte & (PTE_VALID | PTE_AP_MASK | PTE_UXN | PTE_SHARED | PTE_FILE_CACHE | PTE_WRITE_ALLOWED)) !=
+        (PTE_VALID | PTE_AP_USER_RO)) {
+    return false;
+  }
+  uint64_t page = va & ~(uint64_t)(PAGE_SIZE - 1);
+  struct text_shadow *s = as->shadows;
+  while (s && s->va != page) {
+    s = s->next;
+  }
+  bool new_page = !s;
+  if (new_page) {
+    if (value != brk) { return false; }
+    if (!shadows.stride && !pool_init(&shadows, sizeof(*s), 4096)) { return false; }
+    s = pool_alloc(&shadows);
+    if (!s) { return false; }
+    uint64_t copy = pmm_alloc_page();
+    if (!copy) {
+      pool_free(&shadows, s);
+      return false;
+    }
+    *s = (struct text_shadow){.next = as->shadows, .va = page, .original = *pte};
+    as->shadows = s;
+    kmemcpy(pmm_phys_to_virt(copy), pmm_phys_to_virt(*pte & PTE_ADDR_MASK), PAGE_SIZE);
+    replace_text_page(pte, page, (*pte & ~(PTE_ADDR_MASK | PTE_COW)) | copy);
+  }
+  const uint32_t *original = pmm_phys_to_virt((s->original & PTE_ADDR_MASK) + va - page);
+  if (value != brk && value != *original) { return false; }
+  uint32_t *insn = pmm_phys_to_virt((*pte & PTE_ADDR_MASK) + va - page);
+  *insn = value;
+  if (new_page) {
+    aarch64_sync_code(pmm_phys_to_virt(*pte & PTE_ADDR_MASK), PAGE_SIZE);
+  } else {
+    aarch64_sync_code(insn, sizeof(*insn));
+  }
+  return true;
+}
+#endif
+
 struct leaf_range {
   uint64_t next_page;
   uint64_t limit;
@@ -175,6 +251,7 @@ bool vmm_user_init(struct user_address_space *as, uint64_t hhdm_offset) {
 #endif
   as->context_id = __atomic_add_fetch(&last_context_id, 1, __ATOMIC_RELAXED);
   as->root_pa = root;
+  as->shadows = NULL;
   as->hhdm_offset = hhdm_offset;
   as->freebsd_abi = false;
   as->mdwe = 0;
@@ -341,6 +418,7 @@ static bool clone_table(struct user_address_space *dst, struct user_address_spac
 }
 
 bool vmm_clone(struct user_address_space *dst, struct user_address_space *src, enum vmm_clone_mode mode) {
+  if (src->shadows) { vmm_restore_text(src, 0, USER_VA_LIMIT); }
   if (!vmm_user_init(dst, src->hhdm_offset)) { return false; }
   dst->freebsd_abi = src->freebsd_abi;
   dst->mdwe = vmm_inherited_mdwe(src);
@@ -391,6 +469,7 @@ void vmm_destroy(struct user_address_space *as) {
 #ifdef SPORE_NATIVE_PORT
     if (active_root() == as->root_pa) { port_idle_address_space(); }
 #endif
+    if (as->shadows) { vmm_restore_text(as, 0, USER_VA_LIMIT); }
     destroy_table(as, as->root_pa, 0);
     as->root_pa = 0;
     as->resident_pages = 0;
@@ -504,6 +583,7 @@ bool vmm_move_range(struct user_address_space *as, uint64_t from, uint64_t to, u
       vmm_mapped_pages_in_range(as, to, to + bytes)) {
     return false;
   }
+  if (as->shadows) { vmm_restore_text(as, from, from + bytes); }
   uint64_t moved = transfer_pages(as, from, to, bytes);
   if (moved == bytes) { return true; }
   (void)transfer_pages(as, to, from, moved);
@@ -593,11 +673,13 @@ void vmm_unmap_range(struct user_address_space *as, uint64_t start, uint64_t end
   struct retired_tables retired = {0};
   start &= ~(uint64_t)(PAGE_SIZE - 1);
   end = (end + PAGE_SIZE - 1) & ~(uint64_t)(PAGE_SIZE - 1);
+  if (as->shadows) { vmm_restore_text(as, start, end); }
   unmap_tables(as, pt_virt(as, as->root_pa), 0, start, end, &retired);
   reclaim_tables(as, &retired);
 }
 
 void vmm_protect_range(struct user_address_space *as, uint64_t start, uint64_t end, uint32_t flags) {
+  if (as->shadows) { vmm_restore_text(as, start, end); }
   struct leaf_range range = leaf_range(start, end);
   while (next_leaf_range(as, &range, 64)) {
     uint64_t changed = 0;

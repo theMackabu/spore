@@ -1,5 +1,6 @@
 #include "arch/signal_frame.h"
 #include "abi/linux/aarch64/signal_context.h"
+#include "arch/aarch64/mmu.h"
 #include "exec/stack.h"
 
 #include "lib/kprintf.h"
@@ -16,12 +17,7 @@ void arch_write_sigreturn_code(void *dest) {
   static const uint32_t code[] = {mov_x8_rt_sigreturn, svc_0};
   kmemcpy(dest, code, sizeof(code));
 #ifdef __aarch64__
-  uint64_t ctr;
-  __asm__ volatile("mrs %0, ctr_el0" : "=r"(ctr));
-  if (!(ctr & (1ull << 28))) { __asm__ volatile("dc cvau, %0" :: "r"(dest) : "memory"); }
-  __asm__ volatile("dsb ish" ::: "memory");
-  if (!(ctr & (1ull << 29))) { __asm__ volatile("ic ialluis; dsb ish" ::: "memory"); }
-  __asm__ volatile("isb" ::: "memory");
+  aarch64_sync_code(dest, sizeof(code));
 #endif
 }
 

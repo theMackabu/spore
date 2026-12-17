@@ -110,6 +110,36 @@ static void test_mapped_file_writes(void) {
   dirty_file_page = NULL;
 }
 
+static void test_private_text(void) {
+  uint64_t first = next_pa;
+  struct user_address_space as, child;
+  assert(vmm_user_init(&as, (uintptr_t)phys));
+  uint64_t pa = pmm_alloc_zero_page();
+  const uint32_t brk = 0xd4200000;
+  const uint32_t rx = VMM_USER_READ | VMM_USER_EXEC;
+  assert(vmm_map_page(&as, 0x1000, pa, rx));
+  assert(pmm_share_page(pa) && vmm_map_page(&as, 0x2000, pa, rx | VMM_MAP_SHARED));
+  assert(!vmm_text_breakpoint(&as, 0x2000, brk));
+  assert(vmm_text_breakpoint(&as, 0x1004, brk));
+  uint32_t word;
+  assert(vmm_copy_from_user(&as, &word, 0x1004, sizeof(word)) && word == brk);
+  assert(vmm_copy_from_user(&as, &word, 0x2004, sizeof(word)) && word == 0);
+  assert(!vmm_copy_to_user(&as, 0x1004, &word, sizeof(word)));
+  assert(!vmm_text_breakpoint(&as, 0x1004, 1));
+  assert(vmm_text_breakpoint(&as, 0x1004, 0));
+  assert(vmm_text_breakpoint(&as, 0x1004, brk));
+  assert(vmm_clone(&child, &as, VMM_FORK));
+  assert(vmm_user_to_phys(&child, 0x1000) == pa && vmm_user_to_phys(&as, 0x1000) == pa);
+  assert(vmm_text_breakpoint(&as, 0x1004, brk));
+  vmm_unmap_range(&as, 0x1000, 0x2000);
+  vmm_destroy(&as);
+  vmm_destroy(&child);
+  for (uint64_t i = first; i < next_pa; i += TEST_PAGE_SIZE) {
+    assert(refs[page_index(i)] == 0);
+  }
+  next_pa = first;
+}
+
 static void test_empty_page_tables(void) {
   uint64_t first = next_pa;
   struct user_address_space as;
@@ -155,6 +185,7 @@ static void test_private_pin_across_fork(void) {
 int main(void) {
   test_private_pin_across_fork();
   test_empty_page_tables();
+  test_private_text();
   test_mapped_file_writes();
   struct user_address_space as;
   assert(vmm_user_init(&as, (uint64_t)(uintptr_t)phys));

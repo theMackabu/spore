@@ -32,6 +32,7 @@ enum {
 
 struct user_address_space {
   uint64_t context_id;
+  struct text_shadow *shadows;
   uint64_t root_pa;
   uint64_t hhdm_offset;
   bool freebsd_abi;
@@ -61,6 +62,8 @@ static inline bool vmm_mdwe_denies(const struct user_address_space *as, uint32_t
          ((prot & VMM_USER_WRITE) || (previous && !(*previous & VMM_USER_EXEC)));
 }
 
+bool vmm_text_breakpoint(struct user_address_space *as, uint64_t va, uint32_t value);
+void vmm_restore_text(struct user_address_space *as, uint64_t start, uint64_t end);
 bool vmm_user_init(struct user_address_space *as, uint64_t hhdm_offset);
 bool vmm_map_page(struct user_address_space *as, uint64_t va, uint64_t pa, uint32_t flags);
 bool vmm_map_page_cow(struct user_address_space *as, uint64_t va, uint64_t pa, uint32_t flags);
