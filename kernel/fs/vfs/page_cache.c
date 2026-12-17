@@ -205,6 +205,28 @@ static struct vfs_page_cache_entry *cached_page(const struct vfs_node *node, uin
   return NULL;
 }
 
+void vfs_advise_pages(const struct vfs_node *node, uint64_t start, uint64_t end, bool discard) {
+  if (!vfs_node_cacheable(node) || start >= node->size) { return; }
+  if (discard) {
+    struct vfs_page_cache_entry *entry = files[file_bucket(node->ino, node->dev_id)];
+    while (entry) {
+      struct vfs_page_cache_entry *next = entry->file_next;
+      if (entry->off >= start && entry->off < end && (end >= node->size || end - entry->off >= PAGE_SIZE) &&
+          same_file(entry, node) && !entry->dirty_link && pmm_is_last_ref(entry->mapped.pa)) {
+        clear_entry(entry);
+        ++vfs_stat_counters.page_cache_invalidations;
+      }
+      entry = next;
+    }
+  } else {
+    // Bound speculative work per call, even for a hint covering the entire file.
+    uint64_t pos = start - start % PAGE_SIZE;
+    for (unsigned i = 0; i < 32 && pos < end && pos < node->size; ++i, pos += PAGE_SIZE) {
+      if (!page_cache_find(node, pos) && !load_page(node, pos)) { break; }
+    }
+  }
+}
+
 static void page_cache_readahead(const struct vfs_node *node, uint64_t off) {
   for (uint64_t i = 1; i <= VFS_READAHEAD_PAGES; ++i) {
     uint64_t ahead = off + i * PAGE_SIZE;

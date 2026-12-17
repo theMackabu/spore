@@ -1,3 +1,4 @@
+#include "abi/linux/shared/open.h"
 #include "handlers.h"
 #include "proc/fd.h"
 #include "proc/pipe.h"
@@ -56,5 +57,19 @@ int64_t sys_close_range(uint64_t first, uint64_t end, uint64_t flags) {
   if ((flags & ~(close_range_unshare | close_range_cloexec)) != 0) { return -(int64_t)EINVAL; }
   if ((flags & close_range_unshare) != 0) { return -(int64_t)EOPNOTSUPP; }
   cell_close_fd_range((unsigned)first, (unsigned)end, (flags & close_range_cloexec) != 0);
+  return 0;
+}
+
+int sys_fadvise(int fd, uint64_t off, int64_t len, int advice) {
+  struct open_file *file = cell_fd_file(fd);
+  if (!file || (file->flags & LINUX_O_PATH)) { return -9; }
+  if (file->type == OPEN_PIPE) { return -29; }
+  if (file->type != OPEN_VFS || off > INT64_MAX || len < 0 || advice < 0 || advice > 5) { return -EINVAL; }
+  if (advice == 3 || advice == 4) {
+    if (!vfs_refresh(&file->node, &file->node)) { return -5; }
+    vfs_advise_pages(&file->node, off, len ? off + len : UINT64_MAX, advice == 4);
+  } else {
+    file->read_advice = advice;
+  }
   return 0;
 }

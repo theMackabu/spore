@@ -47,6 +47,11 @@ int64_t cell_read_regular(struct domain *domain, struct open_file *file, uint64_
   size_t got = vfs_read(&file->node, off, io.data, io.len);
   if (!got) { return 0; }
   if (!io.direct && !vmm_copy_to_user(as, buf, io.data, got)) { return -14; }
+  if (file->read_advice == 2) {
+    vfs_advise_pages(&file->node, off + got, off + got + 2 * PAGE_SIZE, false);
+  } else if (file->read_advice == 5) {
+    vfs_advise_pages(&file->node, off, off + got, true);
+  }
   fsnotify_file_event(file, FS_ACCESS);
   return (int64_t)got;
 }

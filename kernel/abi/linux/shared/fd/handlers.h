@@ -29,3 +29,4 @@ int64_t sys_record_lock(struct trap_frame *frame, uint64_t fd, uint64_t arg, boo
 enum transfer_kind { COPY_RANGE, SEND_FILE, SPLICE, TEE };
 int64_t sys_transfer(struct trap_frame *frame, enum transfer_kind kind, int in_fd, uint64_t in_ptr, int out_fd,
                      uint64_t out_ptr, uint64_t len, unsigned flags);
+int sys_fadvise(int fd, uint64_t off, int64_t len, int advice);

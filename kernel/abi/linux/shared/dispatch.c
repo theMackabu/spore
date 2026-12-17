@@ -254,6 +254,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_SCHED_SETAFFINITY] = &&l_sched_setaffinity,
     [SYS_GETPRIORITY] = &&l_getpriority,
     [SYS_SETPRIORITY] = &&l_setpriority,
+    [SYS_FADVISE64] = &&l_fadvise64,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -730,6 +731,8 @@ l_getpriority:
   return sys_priority((int)a0, (int)a1, false, 0);
 l_setpriority:
   return sys_priority((int)a0, (int)a1, true, (int)a2);
+l_fadvise64:
+  return sys_fadvise((int)a0, a1, a2, (int)a3);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

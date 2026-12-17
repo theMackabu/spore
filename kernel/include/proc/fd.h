@@ -60,6 +60,7 @@ struct open_file {
       struct pipe_obj *pipe;
       char uuid[38];
       bool name_unlinked, name_unresolved, open_notified;
+      uint8_t read_advice;
       struct vfs_entry_name notify_name;
       struct open_file *name_next, **name_link;
     };

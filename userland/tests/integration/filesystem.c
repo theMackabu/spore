@@ -291,7 +291,9 @@ static bool file_transfers(void) {
   unlink("/tmp/xfer-out");
   char b[16];
   off_t x = 1, y = 3;
-  bool ok = write(in, "0123456789", 10) == 10 && syscall(SYS_copy_file_range, in, &x, out, &y, 5, 0) == 5 && x == 6 &&
+  bool ok = posix_fadvise(in, 0, 0, POSIX_FADV_SEQUENTIAL) == 0 &&
+            posix_fadvise(p[0], 0, 0, POSIX_FADV_NORMAL) == ESPIPE && posix_fadvise(in, 0, 0, 99) == EINVAL &&
+            write(in, "0123456789", 10) == 10 && syscall(SYS_copy_file_range, in, &x, out, &y, 5, 0) == 5 && x == 6 &&
             y == 8 && lseek(in, 0, SEEK_CUR) == 10 && lseek(out, 0, SEEK_CUR) == 0 && pread(out, b, 5, 3) == 5 &&
             !memcmp(b, "12345", 5) && sendfile(pair[0], in, &x, 20) == 4 && x == 10 && read(pair[1], b, 4) == 4 &&
             !memcmp(b, "6789", 4) && tee(p[0], q[1], 3, SPLICE_F_NONBLOCK) == -1 && errno == EAGAIN &&
