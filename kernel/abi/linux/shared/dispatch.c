@@ -102,6 +102,10 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_WRITE] = &&l_write,
     [SYS_READV] = &&l_readv,
     [SYS_WRITEV] = &&l_writev,
+    [SYS_PREADV] = &&l_pvector,
+    [SYS_PWRITEV] = &&l_pvector,
+    [SYS_PREADV2] = &&l_pvector,
+    [SYS_PWRITEV2] = &&l_pvector,
     [SYS_PREAD64] = &&l_pread64,
     [SYS_PWRITE64] = &&l_pwrite64,
     [SYS_PSELECT6] = &&l_pselect6,
@@ -261,6 +265,14 @@ l_readv:
   return sys_vector_io(f, a0, a1, a2, false);
 l_writev:
   return sys_vector_io(f, a0, a1, a2, true);
+l_pvector: {
+  bool v2 = nr == SYS_PREADV2 || nr == SYS_PWRITEV2;
+  bool write = nr == SYS_PWRITEV || nr == SYS_PWRITEV2;
+  if (v2 && (uint32_t)a5) { return -95; }
+  if (v2 && a3 == UINT64_MAX) { return sys_vector_io(f, a0, a1, a2, write); }
+  if (a3 > INT64_MAX) { return -EINVAL; }
+  return sys_positioned_vector_io(a0, a1, a2, a3, write);
+}
 l_pread64:
   return sys_pread64(a0, a1, a2, a3);
 l_pwrite64:

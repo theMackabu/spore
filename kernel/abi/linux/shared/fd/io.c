@@ -33,6 +33,38 @@ int64_t sys_pwrite64(uint64_t fd, uint64_t buf, uint64_t len, uint64_t off) {
   return cell_fd_positioned_io((int)fd, buf, len, (int64_t)off, true);
 }
 
+static int64_t vector_transfer(struct trap_frame *frame, uint64_t fd, uint64_t iov, uint64_t iovcnt, uint64_t off,
+                               bool write) {
+  int64_t total = 0;
+  for (uint64_t i = 0; i < iovcnt; ++i) {
+    struct iovec64 v;
+    if (!vmm_copy_from_user(syscall_active_as(), &v, iov + i * sizeof(v), sizeof(v))) {
+      return total ? total : -EFAULT;
+    }
+    if (!v.len) { continue; }
+    if (v.len > (uint64_t)(INT64_MAX - total)) { return total ? total : -EINVAL; }
+    struct trap_frame *wait = total == 0 ? frame : NULL;
+    int64_t count;
+    if (off == UINT64_MAX) {
+      count = write ? sys_write(wait, fd, v.base, v.len) : sys_read(wait, fd, v.base, v.len);
+    } else {
+      count = write ? sys_pwrite64(fd, v.base, v.len, off + total) : sys_pread64(fd, v.base, v.len, off + total);
+    }
+    if (count == CELL_SWITCHED) { return count; }
+    if (count < 0) { return total == 0 ? count : total; }
+    total += count;
+    if ((uint64_t)count != v.len) { break; }
+  }
+  return total;
+}
+
+int64_t sys_positioned_vector_io(uint64_t fd, uint64_t iov, uint64_t iovcnt, uint64_t off, bool write) {
+  if (iovcnt > MAX_IOVCNT) { return -EINVAL; }
+  if (!cell_fd_file(fd)) { return -9; }
+  if (iovcnt && !syscall_user_readable(iov, iovcnt * sizeof(struct iovec64))) { return -EFAULT; }
+  return vector_transfer(NULL, fd, iov, iovcnt, off, write);
+}
+
 int64_t sys_vector_io(struct trap_frame *frame, uint64_t fd, uint64_t iov, uint64_t iovcnt, bool write) {
   if (iovcnt > MAX_IOVCNT) { return -(int64_t)EINVAL; }
   uint64_t iov_bytes = iovcnt * sizeof(struct iovec64);
@@ -53,16 +85,5 @@ int64_t sys_vector_io(struct trap_frame *frame, uint64_t fd, uint64_t iov, uint6
     return write ? cell_fd_dgram_writev((int)fd, iov, (int32_t)iovcnt)
                  : cell_fd_dgram_readv((int)fd, iov, (int32_t)iovcnt, frame);
   }
-  int64_t total = 0;
-  for (uint64_t i = 0; i < iovcnt; ++i) {
-    struct iovec64 v;
-    if (!vmm_copy_from_user(syscall_active_as(), &v, iov + i * sizeof(v), sizeof(v))) { return -(int64_t)EFAULT; }
-    struct trap_frame *wait = total == 0 ? frame : NULL;
-    int64_t count = write ? sys_write(wait, fd, v.base, v.len) : sys_read(wait, fd, v.base, v.len);
-    if (count == CELL_SWITCHED) { return count; }
-    if (count < 0) { return total == 0 ? count : total; }
-    total += count;
-    if ((uint64_t)count != v.len) { break; }
-  }
-  return total;
+  return vector_transfer(frame, fd, iov, iovcnt, UINT64_MAX, write);
 }
