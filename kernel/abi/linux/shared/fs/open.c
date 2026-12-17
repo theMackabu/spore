@@ -85,7 +85,10 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
   int proc_fd;
   struct vfs_node node;
   bool exists;
-  if (!nofollow && syscall_proc_fd_number(path, &proc_fd)) {
+  exists = (nofollow || exclusive) ? vfs_lstat(path, &node) : vfs_lookup(path, &node);
+  if (!nofollow && exists && node.backend == VFS_PROC && node.device == RAMFS_DEV_PROC_PID_FD && node.proc.fd >= 0) {
+    if (node.proc.pid != cell_current_pid()) { return -EACCES; }
+    proc_fd = node.proc.fd;
     struct open_file *target = cell_file_at(cell_current_domain_internal(), proc_fd);
     if (!target) { return -ENOENT; }
     if (exclusive) { return -EEXIST; }
@@ -97,10 +100,7 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
       return fd;
     }
     if (!cell_fd_stat(proc_fd, &node)) { return -ENOENT; }
-    exists = true;
     display = target->path;
-  } else {
-    exists = (nofollow || exclusive) ? vfs_lstat(path, &node) : vfs_lookup(path, &node);
   }
   if (!exists) {
     if (!(flags & O_CREAT)) { return -ENOENT; }

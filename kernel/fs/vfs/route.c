@@ -229,7 +229,7 @@ bool vfs_lookup_component(const char *path, bool nofollow, struct vfs_node *out)
 
 static bool lookup_path(const char *path, bool nofollow, struct vfs_node *out) {
   if (!path || *path != '/') { return false; }
-  if (!mountns_current_routes() && !ramfs_has_symlinks() && !vfs_path_has_proc(path, kstrlen(path))) {
+  if (!mountns_current_routes() && !ramfs_has_symlinks() && !vfs_path_needs_walk(path, kstrlen(path))) {
     return vfs_lookup_component(path, nofollow, out);
   }
   char canonical[CELL_PATH_MAX];

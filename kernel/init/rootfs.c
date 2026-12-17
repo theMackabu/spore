@@ -28,6 +28,7 @@ struct ext2_fs *boot_mount_disk(uint64_t hhdm_offset) {
 
 void boot_mount_root(const struct spore_boot_info *boot, struct ext2_fs *disk, struct boot_profile *profile) {
   static struct ramfs root;
+  ramfs_set_now(boot->realtime_epoch_sec);
   if (!ramfs_init(&root, boot->modules, app_mode ? 0 : boot->module_count, boot->hhdm_offset)) {
     boot_fail(BOOT_INIT_FAILED, "ramfs initialization failed");
   }

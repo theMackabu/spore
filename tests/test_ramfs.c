@@ -130,8 +130,13 @@ int main(void) {
   assert(!node.is_dir && node.device == RAMFS_DEV_SYS_CPU_ONLINE);
   assert(ramfs_lookup_node(&fs, 0, "/sys/devices/system/cpu/cpu0/online", &node));
   assert(!node.is_dir && node.device == RAMFS_DEV_SYS_CPU_CORE_ONLINE);
-  assert(ramfs_lookup_node(&fs, 0, "/dev/procinfo", &node));
-  assert(!node.is_dir && node.device == RAMFS_DEV_PROCINFO);
+  assert(ramfs_lookup_node(&fs, 0, "/dev", &node) && node.mode == 0040755);
+  assert(ramfs_lookup_node(&fs, 0, "/dev/ttyS0", &node) && node.device == RAMFS_DEV_TTY);
+  assert(ramfs_lookup_node(&fs, 0, "/dev/procinfo", &node) && node.mode == 0120777);
+  assert(ramfs_lookup_node(&fs, 0, "/dev/stderr", &node) && node.mode == 0120777);
+  char target[32] = {0};
+  assert(ramfs_read(&fs, node.index, 0, target, sizeof(target)) == strlen("/proc/self/fd/2"));
+  assert(!strcmp(target, "/proc/self/fd/2"));
 
   assert(ramfs_mkdir(&fs, 0, "/tmp/d", 0700));
   assert(ramfs_lookup_node(&fs, 0, "/tmp/d", &node));

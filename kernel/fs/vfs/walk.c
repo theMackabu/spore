@@ -3,8 +3,13 @@
 #include "proc/fd.h"
 #include "proc/limits.h"
 
-bool vfs_path_has_proc(const char *s, size_t len) {
-  for (size_t i = 0; i + 4 <= len; ++i) {
+bool vfs_path_needs_walk(const char *s, size_t len) {
+  // Boot symlinks under /dev must not disable the fast path for unrelated lookups.
+  for (size_t i = 0; i + 3 <= len; ++i) {
+    if (s[i] == 'd' && (!i || s[i - 1] == '/') && !kmemcmp(s + i, "dev", 3) && (i + 3 == len || s[i + 3] == '/')) {
+      return true;
+    }
+    if (i + 4 > len) { break; }
     if (s[i] == 'p' && (!i || s[i - 1] == '/') && !kmemcmp(s + i, "proc", 4) && (i + 4 == len || s[i + 4] == '/')) {
       return true;
     }

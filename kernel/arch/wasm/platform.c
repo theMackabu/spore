@@ -321,6 +321,7 @@ struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args
     boot_mount_root(&boot, disk, &profile);
   } else {
     static struct ramfs root;
+    ramfs_set_now(epoch);
     if (!ramfs_init(&root, NULL, 0, hhdm)) { boot_fail(BOOT_INIT_FAILED, "cannot initialize ramfs"); }
     struct init_program program = {.path = "/app/server", .cwd = "/"};
     if (!ramfs_add_boot_file(&root, program.path, image, size, 0555)) {

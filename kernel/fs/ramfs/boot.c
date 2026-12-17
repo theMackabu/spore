@@ -1,4 +1,5 @@
 #include "internal.h"
+#include "lib/kstr.h"
 #include "lib/mem.h"
 #include "mm/pmm.h"
 #include "tty/pty.h"
@@ -106,15 +107,34 @@ static bool populate_dev(struct ramfs *fs, int dev) {
   if (shm < 0) { return false; }
   ramfs_inode_at(fs, shm)->mode = 0041777;
   int pts = ramfs_add_node(fs, dev, "pts", true, true);
+  if (mounts < 0 || blk < 0 || pts < 0) { return false; }
+  ramfs_inode_at(fs, dev)->mode = 0040755;
+  ramfs_inode_at(fs, mounts)->mode = 0040755;
+  ramfs_inode_at(fs, blk)->mode = 0040755;
+  ramfs_inode_at(fs, pts)->mode = 0040755;
   static const struct boot_node devices[] = {
     {"null", RAMFS_DEV_NULL, CHAR_DEVICE},       {"zero", RAMFS_DEV_ZERO, CHAR_DEVICE},
     {"full", RAMFS_DEV_FULL, CHAR_DEVICE},       {"random", RAMFS_DEV_RANDOM, CHAR_DEVICE},
     {"urandom", RAMFS_DEV_URANDOM, CHAR_DEVICE}, {"console", RAMFS_DEV_CONSOLE, CHAR_DEVICE},
-    {"tty", RAMFS_DEV_TTY, CHAR_DEVICE},         {"ttys0", RAMFS_DEV_TTY, CHAR_DEVICE},
-    {"ptmx", RAMFS_DEV_PTMX, CHAR_DEVICE},       {"procinfo", RAMFS_DEV_PROCINFO, READ_ONLY_FILE},
+    {"tty", RAMFS_DEV_TTY, CHAR_DEVICE},         {"ttyS0", RAMFS_DEV_TTY, CHAR_DEVICE},
+    {"ptmx", RAMFS_DEV_PTMX, CHAR_DEVICE},
   };
   for (size_t i = 0; i < sizeof(devices) / sizeof(*devices); ++i) {
     if (!add_device(fs, dev, devices[i].name, devices[i].device, devices[i].mode)) { return false; }
+  }
+  static const struct {
+    const char *name, *target;
+  } links[] = {
+    {"fd", "/proc/self/fd"},       {"stdin", "/proc/self/fd/0"},   {"stdout", "/proc/self/fd/1"},
+    {"stderr", "/proc/self/fd/2"}, {"procinfo", "/proc/procinfo"}, {"ttys0", "ttyS0"},
+  };
+  for (size_t i = 0; i < sizeof(links) / sizeof(*links); ++i) {
+    int index = ramfs_add_node(fs, dev, links[i].name, false, false);
+    if (index < 0) { return false; }
+    struct ramfs_mem_node *link = ramfs_inode_at(fs, index);
+    link->mode = 0120777;
+    link->ro_data = (const uint8_t *)links[i].target;
+    link->size = kstrlen(links[i].target);
   }
   for (unsigned i = 0; i < CELL_PTY_CAP; ++i) {
     char name[12];
@@ -180,7 +200,7 @@ bool ramfs_populate(struct ramfs *fs, int root, const struct spore_boot_module *
   int proc = add_mount(fs, root, "proc", RAMFS_MOUNT_PROC);
   int sys = add_mount(fs, root, "sys", RAMFS_MOUNT_SYS);
   int tmp = add_mount(fs, root, "tmp", RAMFS_MOUNT_TMP);
-  if (tmp < 0) { return false; }
+  if (tmp < 0 || dev < 0 || proc < 0 || sys < 0) { return false; }
   ramfs_inode_at(fs, tmp)->mode = 0041777;
   if (add_mount(fs, root, "run", RAMFS_MOUNT_RUN) < 0) { return false; }
   if (!populate_dev(fs, dev) || !populate_proc(fs, proc) || !populate_cpu(fs, sys)) { return false; }

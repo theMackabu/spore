@@ -13,8 +13,8 @@ size_t spore_normalize_path(const char *base, size_t base_len, const char *raw, 
 
 static int resolve_from(const char *base, size_t base_len, const char *raw, size_t len, char *visible, char *out,
                         size_t cap) {
-  if (mountns_current_routes() || ramfs_has_symlinks() || vfs_path_has_proc(raw, len) ||
-      vfs_path_has_proc(base, base_len)) {
+  if (mountns_current_routes() || ramfs_has_symlinks() || vfs_path_needs_walk(raw, len) ||
+      vfs_path_needs_walk(base, base_len)) {
     const char *root = cell_current_chroot();
     int rc = vfs_walk(root, base, base_len, raw, len, false, out, cap);
     if (rc) { return rc; }
