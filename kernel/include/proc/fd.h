@@ -43,6 +43,7 @@ struct open_file {
   uint32_t refcount;
   enum open_file_type type;
   uint64_t offset;
+  uint64_t file_id;
   uint32_t flags;
   uint8_t flock_mode;
   struct open_file *flock_next;
@@ -207,6 +208,7 @@ int cell_fd_get_seals(int fd);
 int cell_close_domain_fd(struct domain *domain, int fd);
 int cell_fd_close(int fd);
 int cell_fd_is_tty(int fd);
+bool cell_file_stat(struct open_file *file, struct vfs_node *out);
 bool cell_fd_stat(int fd, struct vfs_node *out);
 int cell_fd_get_dir_node(int fd, struct vfs_node *out, uint64_t *cursor);
 bool cell_fd_is_dir(int fd);

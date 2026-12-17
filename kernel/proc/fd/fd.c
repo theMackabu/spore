@@ -42,7 +42,11 @@ bool cell_fd_table_reset(size_t capacity) {
 struct open_file *cell_alloc_open_file(void) {
   struct open_file *file = pool_alloc(&open_files);
   if (!file && unix_collect_cycles()) { file = pool_alloc(&open_files); }
-  if (file != NULL) { file->refcount = 1; }
+  static uint64_t next_id;
+  if (file != NULL) {
+    file->refcount = 1;
+    file->file_id = ++next_id;
+  }
   return file;
 }
 
@@ -307,8 +311,10 @@ int cell_fd_is_tty(int fd) {
 }
 
 bool cell_fd_stat(int fd, struct vfs_node *out) {
-  struct domain *domain = cell_current_domain_internal();
-  struct open_file *file = cell_file_at(domain, fd);
+  return cell_file_stat(cell_fd_file(fd), out);
+}
+
+bool cell_file_stat(struct open_file *file, struct vfs_node *out) {
   if (file == NULL) { return false; }
   if (file->type == OPEN_STDOUT || file->type == OPEN_STDIN) { return vfs_lookup("/dev/console", out); }
   if (file->type == OPEN_PIPE) {
@@ -324,14 +330,9 @@ bool cell_fd_stat(int fd, struct vfs_node *out) {
     };
     return true;
   }
-  if (file->type == OPEN_UNIX_STREAM || file->type == OPEN_UNIX_LISTENER) {
-    *out = file->node;
-    if (out->mode == 0) {
-      out->backend = VFS_RAMFS;
-      out->mode = 0140666u;
-      out->links_count = 1;
-      out->dev_id = 0x0012;
-    }
+  if (file->type == OPEN_SOCKET || file->type == OPEN_UNIX_STREAM || file->type == OPEN_UNIX_LISTENER) {
+    *out = (struct vfs_node){
+      .backend = VFS_RAMFS, .ino = file->file_id, .mode = 0140777u, .links_count = 1, .dev_id = 0x0012};
     return true;
   }
   if (file->type == OPEN_INOTIFY) {
