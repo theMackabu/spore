@@ -126,6 +126,20 @@ symlink libsmartcols.so.1.1.0 /usr/lib/libsmartcols.so.1
 userland/prebuilt/libeconf.so.0.8.3 /usr/lib/libeconf.so.0.8.3
 symlink libeconf.so.0.8.3 /usr/lib/libeconf.so.0
 
+userland/prebuilt/strace /usr/bin/strace
+userland/prebuilt/ltrace /usr/bin/ltrace
+userland/prebuilt/ltrace.conf /etc/ltrace.conf
+userland/prebuilt/libelf-0.194.so /usr/lib/libelf-0.194.so
+symlink libelf-0.194.so /usr/lib/libelf.so.1
+userland/prebuilt/libdw-0.194.so /usr/lib/libdw-0.194.so
+symlink libdw-0.194.so /usr/lib/libdw.so.1
+userland/prebuilt/libfts.so.0.0.0 /usr/lib/libfts.so.0.0.0
+symlink libfts.so.0.0.0 /usr/lib/libfts.so.0
+userland/prebuilt/libbz2.so.1.0.8 /usr/lib/libbz2.so.1.0.8
+symlink libbz2.so.1.0.8 /usr/lib/libbz2.so.1
+userland/prebuilt/liblzma.so.5.8.5 /usr/lib/liblzma.so.5.8.5
+symlink liblzma.so.5.8.5 /usr/lib/liblzma.so.5
+
 userland/prebuilt/ldd /usr/bin/ldd
 userland/prebuilt/getconf /usr/bin/getconf
 userland/prebuilt/locale /usr/bin/locale

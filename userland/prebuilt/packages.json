@@ -687,6 +687,56 @@
       ]
     },
     {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/strace-6.17-r0.apk",
+      "sha256": "b8c1d399ca0d4d3a81cc5e5365a278e91b371ca8826611850a09ff4815dc5399",
+      "files": [
+        "usr/bin/strace"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/ltrace-0.7.3-r6.apk",
+      "sha256": "c54b0017ac75c79fb1b661899e2dbcc94aad1d063e8e6f74cb0814b985cfefa0",
+      "files": [
+        "usr/bin/ltrace",
+        "etc/ltrace.conf"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libelf-0.194-r0.apk",
+      "sha256": "a92cb7309a0096234fbdd4e19a499e56337d9bb1fe18eb9d5ef6a89a4b46dbc6",
+      "files": [
+        "usr/lib/libelf-0.194.so"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libdw-0.194-r0.apk",
+      "sha256": "4a9dec2e65782a6c47384d1a761f77f02b503b27bcff36ff958776bd503808c9",
+      "files": [
+        "usr/lib/libdw-0.194.so"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/musl-fts-1.2.7-r7.apk",
+      "sha256": "9d0d6a40b16b746475d6e45a65415ac542afc47a167c129a775068be803f4f96",
+      "files": [
+        "usr/lib/libfts.so.0.0.0"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libbz2-1.0.8-r6.apk",
+      "sha256": "ccd478f4d5346a25911d4ee977690e2695e0ca3acf3e6b1a8c1300b2f4311e2f",
+      "files": [
+        "usr/lib/libbz2.so.1.0.8"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/xz-libs-5.8.5-r0.apk",
+      "sha256": "4a14c05e188a22dc9c0c38159109504db1d5bf25155b81741832b411d9d1cfde",
+      "files": [
+        "usr/lib/liblzma.so.5.8.5"
+      ]
+    },
+    {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mandoc-1.14.6-r14.apk",
       "sha256": "a1c25092a1603f5c0694fbec757aff5afac26ffae0d45597c49731ef9b8bcb86",
       "files": [
