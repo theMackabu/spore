@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/bpf.h>
 #include <linux/inet_diag.h>
 #include <linux/perf_event.h>
 #include <linux/rtnetlink.h>
@@ -374,6 +375,34 @@ static int pidfds(void) {
   return ok;
 }
 
+static int data_maps(void) {
+  int ok = 1;
+  for (unsigned type = BPF_MAP_TYPE_HASH; type <= BPF_MAP_TYPE_ARRAY; type++) {
+    union bpf_attr attr = {.map_type = type, .key_size = 4, .value_size = 8, .max_entries = 3};
+    int fd = syscall(SYS_bpf, BPF_MAP_CREATE, &attr, sizeof(attr));
+    unsigned key = 1;
+    uint64_t value = 12345;
+    attr = (union bpf_attr){.map_fd = fd, .key = (uintptr_t)&key, .value = (uintptr_t)&value};
+    ok = ok && fd >= 0 && !syscall(SYS_bpf, BPF_MAP_UPDATE_ELEM, &attr, sizeof(attr));
+    value = 0;
+    ok = ok && !syscall(SYS_bpf, BPF_MAP_LOOKUP_ELEM, &attr, sizeof(attr)) && value == 12345;
+    attr.flags = BPF_NOEXIST;
+    ok = ok && syscall(SYS_bpf, BPF_MAP_UPDATE_ELEM, &attr, sizeof(attr)) == -1 && errno == EEXIST;
+    attr.flags = 0;
+    if (type == BPF_MAP_TYPE_HASH) {
+      attr.value = 0;
+      ok = ok && !syscall(SYS_bpf, BPF_MAP_DELETE_ELEM, &attr, sizeof(attr)) &&
+           syscall(SYS_bpf, BPF_MAP_LOOKUP_ELEM, &attr, sizeof(attr)) == -1 && errno == ENOENT;
+    }
+    union bpf_attr freeze = {.map_fd = fd};
+    ok = ok && !syscall(SYS_bpf, BPF_MAP_FREEZE, &freeze, sizeof(freeze)) &&
+         syscall(SYS_bpf, BPF_MAP_UPDATE_ELEM, &attr, sizeof(attr)) == -1 && errno == EPERM;
+    if (fd >= 0) close(fd);
+  }
+  printf("[spore] BPF array and hash maps: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  return ok;
+}
+
 static int software_events(void) {
   struct perf_event_attr a = {.size = sizeof(a),
                               .type = PERF_TYPE_SOFTWARE,
@@ -452,5 +481,5 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return software_events() && process_vectors() && pidfds() && kernel_log() && a && b && c && d;
+  return data_maps() && software_events() && process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }

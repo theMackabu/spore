@@ -278,6 +278,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_FREMOVEXATTR] = &&l_fremovexattr,
     [SYS_PROCESS_VM_READV] = &&l_process_vm_readv,
     [SYS_PERF_EVENT_OPEN] = &&l_perf_event_open,
+    [SYS_BPF] = &&l_bpf,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -799,6 +800,8 @@ l_process_vm_readv:
   return sys_process_vm_readv(a0, a1, a2, a3, a4, a5);
 l_perf_event_open:
   return sys_perf_event_open(a0, a1, a2, a3, a4);
+l_bpf:
+  return sys_bpf(a0, a1, a2);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;
