@@ -2,6 +2,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/openat2.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -175,10 +176,44 @@ static int directory_permissions(void) {
   return ok;
 }
 
+static bool scoped_open(void) {
+  int dir = open("/tmp", O_RDONLY | O_DIRECTORY);
+  if (dir < 0) { return false; }
+  struct open_how how = {.flags = O_RDWR | O_CREAT | O_EXCL, .mode = 0600, .resolve = RESOLVE_BENEATH};
+  int fd = syscall(SYS_openat2, dir, "inside", &how, sizeof(how));
+  if (fd < 0) {
+    close(dir);
+    return false;
+  }
+  close(fd);
+  how.flags = O_RDONLY;
+  how.mode = 0;
+  bool ok = !symlinkat("/inside", dir, "absolute") && !symlinkat("../etc", dir, "up") &&
+            syscall(SYS_openat2, dir, "../etc", &how, sizeof(how)) < 0 && errno == EXDEV &&
+            syscall(SYS_openat2, dir, "up/motd", &how, sizeof(how)) < 0 && errno == EXDEV &&
+            syscall(SYS_openat2, dir, "absolute", &how, sizeof(how)) < 0 && errno == EXDEV;
+  how.resolve = RESOLVE_IN_ROOT;
+  fd = syscall(SYS_openat2, dir, "/absolute", &how, sizeof(how));
+  ok = ok && fd >= 0;
+  if (fd >= 0) { close(fd); }
+  how.resolve = RESOLVE_NO_SYMLINKS;
+  ok = ok && syscall(SYS_openat2, dir, "absolute", &how, sizeof(how)) == -1 && errno == ELOOP;
+  how.resolve = RESOLVE_NO_XDEV;
+  ok = ok && syscall(SYS_openat2, AT_FDCWD, "/tmp/inside", &how, sizeof(how)) == -1 && errno == EXDEV;
+  how.resolve = RESOLVE_NO_MAGICLINKS;
+  ok = ok && syscall(SYS_openat2, dir, "/proc/self/exe", &how, sizeof(how)) == -1 && errno == ELOOP;
+  unlinkat(dir, "absolute", 0);
+  unlinkat(dir, "up", 0);
+  unlinkat(dir, "inside", 0);
+  close(dir);
+  printf("[spore] openat2 scoped paths: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_open_suite(void) {
   int ok = proc_fd_child("/tmp/dirfd", "/tmp/dirfd-moved") && proc_fd_child("/dirfd", "/dirfd-moved") &&
-           creation_mask() && deep_directory() && open_flags() && positioned_io() && directory_permissions() &&
-           inode_times("/inode-times") && inode_times("/tmp/inode-times");
+           scoped_open() && creation_mask() && deep_directory() && open_flags() && positioned_io() &&
+           directory_permissions() && inode_times("/inode-times") && inode_times("/tmp/inode-times");
   printf("[spore] pathname, umask and descriptor opens: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

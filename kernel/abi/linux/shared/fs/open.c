@@ -47,9 +47,40 @@ static size_t append_u64(char *dst, size_t cap, size_t len, uint64_t value) {
   return len;
 }
 
-int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr, uint64_t flags, uint64_t mode) {
+static int scoped_path(int dirfd, uint64_t addr, unsigned flags, unsigned resolve, struct syscall_path *name) {
+  char raw[CELL_PATH_MAX], start[CELL_PATH_MAX];
+  int64_t n = syscall_read_user_string(addr, raw, sizeof(raw));
+  if (n < 0) { return n == -E2BIG ? -ENAMETOOLONG : (int)n; }
+  if (n == 1) { return -ENOENT; }
+  if (raw[0] == '/' && (resolve & RESOLVE_BENEATH)) { return -EXDEV; }
+  const char *root = cell_current_chroot();
+  if (raw[0] == '/' && !(resolve & RESOLVE_IN_ROOT)) {
+    copy_cstr(start, sizeof(start), root);
+  } else {
+    int rc = syscall_resolve_path_at(dirfd, ".", start, sizeof(start));
+    if (rc) { return rc; }
+    if (dirfd != AT_FDCWD) {
+      struct vfs_node current, opened;
+      if (!vfs_lookup(start, &current) || !cell_fd_stat(dirfd, &opened) || current.ino != opened.ino ||
+          current.dev_id != opened.dev_id || current.mount_id != opened.mount_id) {
+        return -116;
+      }
+    }
+  }
+  name->trailing_slash = raw[n - 2] == '/';
+  bool follow = name->trailing_slash || (!(flags & O_NOFOLLOW) && (flags & (O_CREAT | O_EXCL)) != (O_CREAT | O_EXCL));
+  int rc = vfs_walk_from(start, raw, n - 1, follow, resolve, name->resolved, sizeof(name->resolved));
+  if (rc) { return rc; }
+  const char *visible = name->resolved + (root[1] ? kstrlen(root) : 0);
+  copy_cstr(name->visible, sizeof(name->visible), *visible ? visible : "/");
+  return 0;
+}
+
+static int64_t open_at(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr, uint64_t flags, uint64_t mode,
+                       unsigned resolve) {
   struct syscall_path name;
-  int64_t rc = syscall_read_path_at(dirfd, path_addr, &name);
+  int64_t rc =
+    resolve ? scoped_path((int)dirfd, path_addr, flags, resolve, &name) : syscall_read_path_at(dirfd, path_addr, &name);
   if (rc) { return rc; }
   char *path = name.resolved;
   const char *display = name.visible;
@@ -146,4 +177,34 @@ int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path_addr,
     }
   }
   return cell_fd_open_node(&node, (uint32_t)flags, display, path, frame);
+}
+
+int64_t sys_openat(struct trap_frame *frame, uint64_t dirfd, uint64_t path, uint64_t flags, uint64_t mode) {
+  return open_at(frame, dirfd, path, flags, mode, 0);
+}
+
+int64_t sys_openat2(struct trap_frame *frame, uint64_t dirfd, uint64_t path, uint64_t addr, uint64_t size) {
+  struct {
+    uint64_t flags, mode, resolve;
+  } how;
+  if (size < sizeof(how)) { return -EINVAL; }
+  if (size > 4096) { return -E2BIG; }
+  if (!syscall_user_readable(addr, size) || !vmm_copy_from_user(syscall_active_as(), &how, addr, sizeof(how))) {
+    return -EFAULT;
+  }
+  for (size_t i = sizeof(how); i < size; ++i) {
+    uint8_t byte;
+    if (!vmm_copy_from_user(syscall_active_as(), &byte, addr + i, 1)) { return -EFAULT; }
+    if (byte) { return -E2BIG; }
+  }
+  constexpr unsigned valid = 07777777u | LINUX_O_PATH | O_TMPFILE_BIT;
+  if (how.flags & ~(uint64_t)(valid & ~074u) || (how.mode & ~07777ull) || (how.resolve & ~63ull) ||
+      (how.mode && !(how.flags & (O_CREAT | O_TMPFILE_BIT))) ||
+      ((how.flags & LINUX_O_PATH) &&
+       (how.flags & ~(uint64_t)(LINUX_O_PATH | O_DIRECTORY | O_NOFOLLOW | LINUX_O_CLOEXEC))) ||
+      ((how.resolve & RESOLVE_BENEATH) && (how.resolve & RESOLVE_IN_ROOT))) {
+    return -EINVAL;
+  }
+  if ((how.resolve & RESOLVE_CACHED) && (how.flags & (O_CREAT | O_TRUNC | O_TMPFILE_BIT))) { return -11; }
+  return open_at(frame, dirfd, path, how.flags, how.mode, how.resolve);
 }

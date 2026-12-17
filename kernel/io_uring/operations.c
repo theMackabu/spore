@@ -29,19 +29,6 @@ struct open_file *uring_target(struct uring *r, const struct sqe *e) {
   return (unsigned)e->fd < r->nr_files ? r->files[e->fd].file : NULL;
 }
 
-static int openat2(const struct sqe *e) {
-  struct {
-    uint64_t flags, mode, resolve;
-  } how;
-  if (e->len != sizeof(how)) { return -EINVAL; }
-  if (!syscall_user_readable(e->off, sizeof(how)) ||
-      !vmm_copy_from_user(syscall_active_as(), &how, e->off, sizeof(how))) {
-    return -EFAULT;
-  }
-  if (how.resolve || how.flags >> 32 || how.mode & ~07777ull) { return -EINVAL; }
-  return sys_openat(NULL, e->fd, e->addr, how.flags, how.mode);
-}
-
 int uring_issue(struct open_file *file, const struct sqe *e, uint32_t *flags) {
   if (!uring_opcode_supported(e->opcode) || e->personality ||
       (e->priority && !(e->opcode == OP_ACCEPT && e->priority == 1) &&
@@ -117,7 +104,7 @@ int uring_issue(struct open_file *file, const struct sqe *e, uint32_t *flags) {
   case OP_OPENAT:
     return uring_direct_result(&file->ring, e->file_index, sys_openat(NULL, e->fd, e->addr, e->op_flags, e->len));
   case OP_OPENAT2:
-    return uring_direct_result(&file->ring, e->file_index, openat2(e));
+    return uring_direct_result(&file->ring, e->file_index, sys_openat2(NULL, e->fd, e->addr, e->off, e->len));
   case OP_CLOSE:
     if (e->file_index) { return uring_close_direct(&file->ring, e->file_index); }
     if (uring_file(e->fd)) { return -EBADF; }

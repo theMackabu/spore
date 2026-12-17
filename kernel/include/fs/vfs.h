@@ -128,6 +128,16 @@ struct vfs_stats {
 
 void vfs_init(struct ramfs *ramfs, struct ext2_fs *ext2);
 bool vfs_path_needs_walk(const char *path, size_t length);
+enum resolve_flags {
+  RESOLVE_NO_XDEV = 1,
+  RESOLVE_NO_MAGICLINKS = 2,
+  RESOLVE_NO_SYMLINKS = 4,
+  RESOLVE_BENEATH = 8,
+  RESOLVE_IN_ROOT = 16,
+  RESOLVE_CACHED = 32
+};
+int vfs_walk_from(const char *start, const char *path, size_t length, bool follow, unsigned resolve, char *out,
+                  size_t cap);
 int vfs_walk(const char *root, const char *base, size_t base_len, const char *path, size_t length, bool follow_final,
              char *out, size_t cap);
 bool vfs_lookup(const char *path, struct vfs_node *out);
