@@ -1,11 +1,14 @@
 #include "handlers.h"
 #include "proc/fd.h"
+#include "proc/pipe.h"
 
 enum {
   F_DUPFD = 0,
   F_GETFD = 1,
   F_SETFD = 2,
   F_DUPFD_CLOEXEC = 1030,
+  F_SETPIPE_SZ = 1031,
+  F_GETPIPE_SZ = 1032,
   F_ADD_SEALS = 1033,
   F_GET_SEALS = 1034,
   F_GETLK = 5,
@@ -38,6 +41,9 @@ int64_t sys_fcntl(struct trap_frame *frame, uint64_t fd_num, uint64_t cmd, uint6
   if (cmd == F_SETFD) { return cell_fd_set_fd_flags((int)fd_num, (int)arg); }
   if (cmd == F_GETFL) { return cell_fd_get_flags((int)fd_num); }
   if (cmd == F_SETFL) { return cell_fd_set_flags((int)fd_num, (int)arg); }
+  if (cmd == F_SETPIPE_SZ || cmd == F_GETPIPE_SZ) {
+    return cell_pipe_capacity(cell_fd_file(fd_num), cmd == F_SETPIPE_SZ, (unsigned)arg);
+  }
   if (cmd == F_ADD_SEALS) { return cell_fd_add_seals((int)fd_num, (uint32_t)arg); }
   if (cmd == F_GET_SEALS) { return cell_fd_get_seals((int)fd_num); }
   return -(int64_t)EINVAL;

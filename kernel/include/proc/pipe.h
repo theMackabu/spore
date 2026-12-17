@@ -11,6 +11,7 @@ struct epoll_source;
 struct vfs_node;
 
 struct pipe_obj *cell_pipe_create_mode(bool packet);
+int cell_pipe_capacity(struct open_file *file, bool set, unsigned requested);
 bool cell_pipe_is_packet(const struct pipe_obj *pipe);
 bool cell_pipe_packet_size(const struct pipe_obj *pipe, uint32_t *size);
 static inline struct pipe_obj *cell_pipe_create(void) {

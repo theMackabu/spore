@@ -2,6 +2,7 @@
 #include "abi/linux/shared/open.h"
 
 #include "abi/linux/shared/unix.h"
+#include "lib/mem.h"
 #include "mm/page_ring.h"
 #include "mm/pmm.h"
 #include "mm/pool.h"
@@ -24,7 +25,7 @@ enum {
   PIPE_PAGES = PIPE_CAP / PAGE_SIZE,
 };
 
-static_assert(PIPE_CAP % PAGE_SIZE == 0 && PIPE_PAGES <= 64);
+static_assert(PAGE_RING_MAX_PAGES * sizeof(uint64_t) <= PAGE_SIZE);
 
 struct packet_record {
   struct packet_record *next;
@@ -40,6 +41,7 @@ struct pipe_obj {
   uint16_t writers;
   uint64_t ino, fifo_dev;
   uint64_t pages[PIPE_PAGES];
+  uint64_t resized_table;
   struct page_ring ring;
   struct unix_rights_queue rights;
   struct epoll_source poll_source;
@@ -72,6 +74,7 @@ void cell_pipe_discard(struct pipe_obj *pipe) {
     pool_free(&packets, record);
   }
   page_ring_clear(&pipe->ring);
+  if (pipe->resized_table) { pmm_free_page(pipe->resized_table); }
   pool_free(&pipes, pipe);
 }
 
@@ -162,7 +165,7 @@ bool cell_pipe_file_readable(struct open_file *file) {
 
 bool cell_pipe_file_writable(struct open_file *file) {
   struct pipe_obj *pipe = pipe_for_file(file);
-  return pipe != NULL && linux_open_writable(file->flags) && pipe->ring.used < PIPE_CAP;
+  return pipe != NULL && linux_open_writable(file->flags) && pipe->ring.used < pipe->ring.capacity;
 }
 
 bool cell_pipe_file_hup(struct open_file *file) {
@@ -179,7 +182,7 @@ bool cell_pipe_readable(struct pipe_obj *pipe) {
 }
 
 bool cell_pipe_writable(struct pipe_obj *pipe) {
-  return pipe != NULL && pipe->readers != 0 && pipe->ring.used < PIPE_CAP;
+  return pipe != NULL && pipe->readers != 0 && pipe->ring.used < pipe->ring.capacity;
 }
 
 bool cell_pipe_hup(struct pipe_obj *pipe) {
@@ -254,6 +257,59 @@ void cell_pipe_notify(void) {
   cell_wake_poll_waiters_internal();
 }
 
+struct resize_source {
+  const struct page_ring *ring;
+  uint32_t position;
+};
+
+static int copy_pipe_bytes(void *context, uint8_t *dst, size_t len) {
+  struct resize_source *src = context;
+  while (len) {
+    uint32_t within = src->position % PAGE_SIZE;
+    size_t n = PAGE_SIZE - within;
+    if (n > len) { n = len; }
+    const uint8_t *page = pmm_phys_to_virt(src->ring->pages[src->position / PAGE_SIZE]);
+    kmemcpy(dst, page + within, n);
+    src->position = (src->position + n) % src->ring->capacity;
+    dst += n;
+    len -= n;
+  }
+  return 0;
+}
+
+int cell_pipe_capacity(struct open_file *file, bool set, unsigned requested) {
+  struct pipe_obj *pipe = pipe_for_file(file);
+  if (!pipe) { return -9; }
+  if (!set) { return (int)pipe->ring.capacity; }
+  if (requested > INT32_MAX) { return -22; }
+  if (requested > PAGE_RING_MAX_PAGES * PAGE_SIZE) { return -1; }
+  uint32_t cap = PAGE_SIZE;
+  while (cap < requested) {
+    cap *= 2;
+  }
+  if (cap == pipe->ring.capacity) { return (int)cap; }
+  if (cap < pipe->ring.used) { return -16; }
+
+  // Build the replacement completely before changing readiness or the old
+  // ring. A wrapped buffer can span both ends of a single physical page.
+  uint64_t table = pmm_alloc_zero_page();
+  if (!table) { return -12; }
+  struct page_ring ring = {.pages = pmm_phys_to_virt(table), .capacity = cap};
+  struct resize_source src = {&pipe->ring, pipe->ring.head};
+  int rc = page_ring_write(&ring, pipe->ring.used, copy_pipe_bytes, &src);
+  if (rc < 0) {
+    pmm_free_page(table);
+    return rc;
+  }
+  page_ring_clear(&pipe->ring);
+  if (pipe->resized_table) { pmm_free_page(pipe->resized_table); }
+  pipe->resized_table = table;
+  pipe->ring = ring;
+  cell_epoll_source_changed(&pipe->poll_source);
+  cell_pipe_notify();
+  return (int)cap;
+}
+
 struct pipe_user_buffer {
   struct domain *domain;
   uint64_t addr;
@@ -293,9 +349,9 @@ int64_t cell_pipe_write_data(struct pipe_obj *pipe, uint64_t len, ring_copy_in c
   if (!pipe) { return -9; }
   if (!len && !pipe->packet) { return 0; }
   if (!pipe->readers) { return -EPIPE; }
-  if (pipe->packet && len > PIPE_CAP) { return -90; }
+  if (pipe->packet && len > pipe->ring.capacity) { return -90; }
   uint64_t stored = len ? len : 1;
-  uint32_t room = PIPE_CAP - pipe->ring.used;
+  uint32_t room = pipe->ring.capacity - pipe->ring.used;
   if (!room || ((pipe->packet || len <= PIPE_BUF) && room < stored)) { return -EAGAIN; }
   struct packet_record *record = NULL;
   if (pipe->packet) {

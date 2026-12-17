@@ -4,6 +4,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+enum { PAGE_RING_MAX_PAGES = 256 };
+
 struct page_ring {
   uint64_t *pages;
   uint32_t capacity, head, used, allocated;

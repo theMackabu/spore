@@ -42,7 +42,8 @@ void page_ring_consume(struct page_ring *ring, uint32_t bytes) {
 int page_ring_write(struct page_ring *ring, uint32_t len, ring_copy_in copy, void *source) {
   if (len > ring->capacity - ring->used) { len = ring->capacity - ring->used; }
   uint32_t pos = (ring->head + ring->used) % ring->capacity;
-  uint64_t added = 0;
+  if (ring->capacity > PAGE_RING_MAX_PAGES * PAGE_SIZE) { return -22; }
+  uint64_t added[PAGE_RING_MAX_PAGES / 64] = {0};
   int error = 0;
   for (uint32_t done = 0; done < len;) {
     uint32_t slot = pos / PAGE_SIZE;
@@ -53,7 +54,7 @@ int page_ring_write(struct page_ring *ring, uint32_t len, ring_copy_in copy, voi
         break;
       }
       ++ring->allocated;
-      added |= UINT64_C(1) << slot;
+      added[slot / 64] |= UINT64_C(1) << (slot % 64);
     }
     uint32_t size = span(pos, len - done);
     uint8_t *page = pmm_phys_to_virt(ring->pages[slot]);
@@ -63,9 +64,11 @@ int page_ring_write(struct page_ring *ring, uint32_t len, ring_copy_in copy, voi
     pos = (pos + size) % ring->capacity;
   }
   if (error) {
-    while (added) {
-      free_slot(ring, (uint32_t)__builtin_ctzll(added));
-      added &= added - 1;
+    for (uint32_t i = 0; i < PAGE_RING_MAX_PAGES / 64; ++i) {
+      while (added[i]) {
+        free_slot(ring, i * 64 + (uint32_t)__builtin_ctzll(added[i]));
+        added[i] &= added[i] - 1;
+      }
     }
     return error;
   }

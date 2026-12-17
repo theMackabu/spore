@@ -277,6 +277,23 @@ static bool check_record_locks(int fd, bool locked) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0;
 }
 
+static bool pipe_resizing(void) {
+  int p[2];
+  if (pipe2(p, O_NONBLOCK)) { return false; }
+  static char bytes[8192];
+  memset(bytes, 'a', sizeof(bytes));
+  bool ok = fcntl(p[0], F_SETPIPE_SZ, 4097) == 8192 && fcntl(p[1], F_GETPIPE_SZ) == 8192 &&
+            write(p[1], bytes, sizeof(bytes)) == sizeof(bytes) && read(p[0], bytes, 3000) == 3000;
+  memset(bytes, 'b', 3000);
+  ok = ok && write(p[1], bytes, 3000) == 3000 && fcntl(p[0], F_SETPIPE_SZ, 4096) == -1 && errno == EBUSY &&
+       fcntl(p[1], F_SETPIPE_SZ, 524288) == 524288 && read(p[0], bytes, sizeof(bytes)) == sizeof(bytes) &&
+       bytes[0] == 'a' && bytes[5191] == 'a' && bytes[5192] == 'b' && bytes[8191] == 'b' &&
+       fcntl(p[0], F_SETPIPE_SZ, 1) == 4096;
+  close(p[0]);
+  close(p[1]);
+  return ok;
+}
+
 static bool record_lock_regression(void) {
   char path[] = "/tmp/record-lock-test";
   int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
@@ -489,9 +506,10 @@ int integration_fs_demo(void) {
   if (!saw_b) { ok = 0; }
   if (!rename_entries("/rename-check") || !rename_entries("/tmp/rename-check") || !open_unlinked_ext2() ||
       !removal_errors("/unlink-test", 1) || !removal_errors("/tmp/unlink-test", 0) || !flock_regression() ||
-      !record_lock_regression() || !inotify_shared_watch() || !integration_notify_suite() || !fd_limit_regression() ||
-      !eventfd_counter() || !epoll_watch_lifetime() || !epoll_ready_queue() || !integration_fifo_suite() ||
-      !integration_open_suite() || !pathname_page_boundary() || !getdents_proc_batches() || !getdents_fault_resume()) {
+      !pipe_resizing() || !record_lock_regression() || !inotify_shared_watch() || !integration_notify_suite() ||
+      !fd_limit_regression() || !eventfd_counter() || !epoll_watch_lifetime() || !epoll_ready_queue() ||
+      !integration_fifo_suite() || !integration_open_suite() || !pathname_page_boundary() || !getdents_proc_batches() ||
+      !getdents_fault_resume()) {
     ok = 0;
   }
   if (unlink("b") != 0) { ok = 0; }
