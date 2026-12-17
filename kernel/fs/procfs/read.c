@@ -382,6 +382,76 @@ static size_t proc_pid_statm_text(char *dst, size_t cap, const struct proc_task 
   return len;
 }
 
+static void limit_column(char *dst, size_t cap, size_t *n, uint64_t value) {
+  size_t start = *n;
+  if (value == UINT64_MAX) {
+    proc_append_str(dst, cap, n, "unlimited");
+  } else {
+    proc_append_u64(dst, cap, n, value);
+  }
+  while (*n + 1 < cap && *n - start < 20) {
+    proc_append_char(dst, cap, n, ' ');
+  }
+  proc_append_char(dst, cap, n, ' ');
+}
+
+static size_t proc_limits(char *dst, size_t cap, const struct proc_task *task) {
+  const struct domain *d = task->domain;
+  size_t n = 0;
+  const struct {
+    const char *name;
+    uint64_t soft, hard;
+    const char *unit;
+  } rows[] = {
+    {"Max cpu time", UINT64_MAX, UINT64_MAX, "seconds"},
+    {"Max file size", d->fsize_soft, d->fsize_hard, "bytes"},
+    {"Max data size", UINT64_MAX, UINT64_MAX, "bytes"},
+    {"Max stack size", USER_STACK_SIZE, USER_STACK_SIZE, "bytes"},
+    {"Max open files", d->nofile_soft, d->nofile_hard, "files"},
+    {"Max address space", USER_STACK_TOP, USER_STACK_TOP, "bytes"},
+  };
+  proc_append_str(dst, cap, &n, "Limit                     Soft Limit           Hard Limit           Units\n");
+  for (size_t i = 0; i < sizeof(rows) / sizeof(*rows); ++i) {
+    size_t start = n;
+    proc_append_str(dst, cap, &n, rows[i].name);
+    while (n + 1 < cap && n - start < 26) {
+      proc_append_char(dst, cap, &n, ' ');
+    }
+    limit_column(dst, cap, &n, rows[i].soft);
+    limit_column(dst, cap, &n, rows[i].hard);
+    proc_append_str(dst, cap, &n, rows[i].unit);
+    proc_append_char(dst, cap, &n, '\n');
+  }
+  return n;
+}
+
+static size_t proc_io(char *dst, size_t cap, const struct proc_task *task) {
+  const struct domain *d = task->domain;
+  size_t n = 0;
+  const struct {
+    const char *key;
+    uint64_t value;
+  } fields[] = {{"rchar", d->io_chars[0]},   {"wchar", d->io_chars[1]},      {"syscr", d->io_calls[0]},
+                {"syscw", d->io_calls[1]},   {"read_bytes", d->io_bytes[0]}, {"write_bytes", d->io_bytes[1]},
+                {"cancelled_write_bytes", 0}};
+  for (size_t i = 0; i < sizeof(fields) / sizeof(*fields); ++i) {
+    proc_append_str(dst, cap, &n, fields[i].key);
+    proc_append_str(dst, cap, &n, ": ");
+    proc_append_u64(dst, cap, &n, fields[i].value);
+    proc_append_char(dst, cap, &n, '\n');
+  }
+  return n;
+}
+
+static size_t proc_oom_adj(char *dst, size_t cap, const struct proc_task *task) {
+  int value = task->domain->oom_score_adj;
+  size_t n = 0;
+  if (value < 0) { proc_append_char(dst, cap, &n, '-'); }
+  proc_append_u64(dst, cap, &n, value < 0 ? -value : value);
+  proc_append_char(dst, cap, &n, '\n');
+  return n;
+}
+
 static size_t proc_pid_comm_text(char *dst, size_t cap, const struct proc_task *task) {
   size_t len = 0;
   proc_append_str(dst, cap, &len, task_name(task));
@@ -863,6 +933,13 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_maps(&out, cell_find_domain(file->node.proc.pid), file->node.device);
   case RAMFS_DEV_PROC_PID_STATM:
     return read_generated_pid_device(file, &out, proc_pid_statm_text);
+  case RAMFS_DEV_PROC_PID_LIMITS:
+    return read_generated_pid_device(file, &out, proc_limits);
+  case RAMFS_DEV_PROC_PID_IO:
+    if (!vfs_proc_may_inspect(cell_find_domain(file->node.proc.pid))) { return -13; }
+    return read_generated_pid_device(file, &out, proc_io);
+  case RAMFS_DEV_PROC_PID_OOM_ADJ:
+    return read_generated_pid_device(file, &out, proc_oom_adj);
   case RAMFS_DEV_PROC_PID_COMM:
     return read_generated_pid_device(file, &out, proc_pid_comm_text);
   case RAMFS_DEV_PROC_PID_MOUNTINFO:

@@ -38,6 +38,29 @@ static int64_t write_device(struct open_file *file, struct domain *domain, uint6
                             uint64_t len) {
   if (len == 0) { return 0; }
   switch (file->node.device) {
+  case RAMFS_DEV_PROC_PID_OOM_ADJ: {
+    struct domain *target = cell_find_domain(file->node.proc.pid);
+    if (!target || !pidns_self_view(target->id)) { return -3; }
+    if (!vfs_proc_may_inspect(target) || *offset) { return -1; }
+    char text[16];
+    if (len > sizeof(text)) { return -EINVAL; }
+    if (!vmm_copy_from_user(cell_domain_as(domain), text, buf, len)) { return -14; }
+    size_t end = len - (text[len - 1] == '\n');
+    bool neg = text[0] == '-';
+    size_t i = neg || text[0] == '+';
+    if (i >= end) { return -EINVAL; }
+    int value = 0;
+    for (; i < end; ++i) {
+      if (text[i] < '0' || text[i] > '9') { return -EINVAL; }
+      value = value * 10 + text[i] - '0';
+      if (value > 1000) { return -EINVAL; }
+    }
+    if (neg) { value = -value; }
+    if (value < target->oom_score_adj && !cell_ns_capable(target->user_ns, CAP_SYS_RESOURCE)) { return -1; }
+    target->oom_score_adj = value;
+    *offset += len;
+    return len;
+  }
   case RAMFS_DEV_PROC_UID_MAP:
   case RAMFS_DEV_PROC_GID_MAP:
   case RAMFS_DEV_PROC_SETGROUPS: {
@@ -257,6 +280,7 @@ int64_t cell_file_regular_io(struct domain *domain, struct open_file *file, uint
     int64_t n = write ? cell_write_regular(domain, file, start + done, buf + done, len - done)
                       : cell_read_regular(domain, file, start + done, buf + done, len - done);
     if (n <= 0) { return done ? (int64_t)done : n; }
+    if (file->node.backend == VFS_EXT2) { domain->io_bytes[write] += n; }
     done += n;
     *offset = start + done;
   }

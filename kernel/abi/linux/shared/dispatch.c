@@ -57,6 +57,12 @@ static bool signal_delivers_to_current(int signal) {
   return cell_user_signal_supported(signal);
 }
 
+static int64_t record_io(struct domain *d, bool write, int64_t result) {
+  ++d->io_calls[write];
+  if (result > 0) { d->io_chars[write] += result; }
+  return result;
+}
+
 int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]) {
   static const void *handlers[] = {
     [SYS_LISTXATTR] = &&l_listxattr,
@@ -234,6 +240,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_SPORE_MOUNTINFO - SYS_SPORE_SNAPSHOT] = &&l_spore_mountinfo,
     [SYS_SPORE_NET_CONFIG - SYS_SPORE_SNAPSHOT] = &&l_spore_net_config,
   };
+  struct domain *caller = cell_current_domain_internal();
   uint64_t a0 = args[0];
   uint64_t a1 = args[1];
   uint64_t a2 = args[2];
@@ -260,25 +267,25 @@ l_sched_yield:
   cell_schedule(f);
   return SYSCALL_SWITCHED;
 l_read:
-  return sys_read(f, a0, a1, a2);
+  return record_io(caller, false, sys_read(f, a0, a1, a2));
 l_write:
-  return sys_write(f, a0, a1, a2);
+  return record_io(caller, true, sys_write(f, a0, a1, a2));
 l_readv:
-  return sys_vector_io(f, a0, a1, a2, false);
+  return record_io(caller, false, sys_vector_io(f, a0, a1, a2, false));
 l_writev:
-  return sys_vector_io(f, a0, a1, a2, true);
+  return record_io(caller, true, sys_vector_io(f, a0, a1, a2, true));
 l_pvector: {
   bool v2 = nr == SYS_PREADV2 || nr == SYS_PWRITEV2;
   bool write = nr == SYS_PWRITEV || nr == SYS_PWRITEV2;
   if (v2 && (uint32_t)a5) { return -95; }
-  if (v2 && a3 == UINT64_MAX) { return sys_vector_io(f, a0, a1, a2, write); }
+  if (v2 && a3 == UINT64_MAX) { return record_io(caller, write, sys_vector_io(f, a0, a1, a2, write)); }
   if (a3 > INT64_MAX) { return -EINVAL; }
-  return sys_positioned_vector_io(a0, a1, a2, a3, write);
+  return record_io(caller, write, sys_positioned_vector_io(a0, a1, a2, a3, write));
 }
 l_pread64:
-  return sys_pread64(a0, a1, a2, a3);
+  return record_io(caller, false, sys_pread64(a0, a1, a2, a3));
 l_pwrite64:
-  return sys_pwrite64(a0, a1, a2, a3);
+  return record_io(caller, true, sys_pwrite64(a0, a1, a2, a3));
 l_pselect6:
   return sys_pselect6(f, a0, a1, a2, a3, a4, a5);
 l_ppoll:

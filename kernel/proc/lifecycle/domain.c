@@ -143,6 +143,7 @@ void cell_copy_domain_metadata(struct domain *dst, const struct domain *src) {
   kmemcpy(dst->groups, src->groups, src->group_count * sizeof(src->groups[0]));
   dst->pgrp_id = src->pgrp_id;
   dst->nondumpable = src->nondumpable;
+  dst->oom_score_adj = src->oom_score_adj;
   dst->session_id = src->session_id;
   dst->controlling_tty = src->controlling_tty;
   kmemcpy(dst->signal_actions, src->signal_actions, sizeof(dst->signal_actions));
