@@ -394,8 +394,22 @@ int64_t route_send(struct open_file *file, const void *data, size_t len) {
       struct nl_header header;
       int32_t error;
       struct nl_header request;
-    } reply = {{sizeof(reply), NL_ERROR, 0x100, h.seq, file->route_pid}, rc, h};
-    if (!dgram_push_rx(file, 0, 0, 0, &reply, sizeof(reply))) { return -105; }
+      struct attr description;
+      char text[64];
+    } reply = {.header = {0, NL_ERROR, 0x100, h.seq, file->route_pid}, .error = rc, .request = h};
+    reply.header.len = sizeof(reply.header) + sizeof(reply.error) + sizeof(h);
+    if (rc && file->route_ext_ack) {
+      const char *reason = rc == -1    ? "Network administration permission required"
+                           : rc == -19 ? "Unknown interface"
+                           : rc == -95 ? "Unsupported routing operation"
+                                       : "Invalid interface address request";
+      size_t bytes = kstrlen(reason) + 1;
+      reply.description = (struct attr){sizeof(struct attr) + bytes, 1}; // NLMSGERR_ATTR_MSG
+      kmemcpy(reply.text, reason, bytes);
+      reply.header.flags |= 0x200; // NLM_F_ACK_TLVS
+      reply.header.len += (reply.description.len + 3u) & ~3u;
+    }
+    if (!dgram_push_rx(file, 0, 0, 0, &reply, reply.header.len)) { return -105; }
   }
   if (!rc) {
     if (h.type == NEWLINK) {

@@ -257,6 +257,21 @@ static int sockets(void) {
   int tcp = socket(AF_INET, SOCK_STREAM, 0);
   int alias = dup(tcp);
   struct stat a = {0}, b = {0}, c = {0};
+  int ext = 1;
+  socklen_t ext_len = sizeof(ext);
+  if (setsockopt(route, SOL_NETLINK, NETLINK_EXT_ACK, &ext, sizeof(ext))) { return 0; }
+  ext = 0;
+  if (getsockopt(route, SOL_NETLINK, NETLINK_EXT_ACK, &ext, &ext_len) || ext != 1) { return 0; }
+  struct nlmsghdr unsupported = {
+    .nlmsg_len = sizeof(unsupported), .nlmsg_type = 0xffff, .nlmsg_flags = NLM_F_REQUEST | NLM_F_ACK};
+  struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
+  uint32_t reply[32];
+  if (sendto(route, &unsupported, sizeof(unsupported), 0, (void *)&kernel, sizeof(kernel)) != sizeof(unsupported) ||
+      recv(route, reply, sizeof(reply), MSG_DONTWAIT) <= (ssize_t)NLMSG_LENGTH(sizeof(struct nlmsgerr))) {
+    return 0;
+  }
+  struct nlmsghdr *header = (void *)reply;
+  if (header->nlmsg_type != NLMSG_ERROR || !(header->nlmsg_flags & NLM_F_ACK_TLVS)) { return 0; }
   int queued = -1;
   int ok = route >= 0 && tcp >= 0 && alias >= 0 && !fstat(route, &a) && !fstat(tcp, &b) && !fstat(alias, &c) &&
            a.st_ino && b.st_ino && a.st_ino != b.st_ino && b.st_ino == c.st_ino && !ioctl(tcp, SIOCOUTQNSD, &queued) &&

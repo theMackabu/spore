@@ -11,6 +11,7 @@
 #include "socket_abi.h"
 
 constexpr int ENOPROTOOPT = 92;
+enum { SOL_NETLINK = 270, NETLINK_EXT_ACK = 11 };
 
 struct ucred64 {
   int32_t pid;
@@ -101,7 +102,12 @@ int64_t sys_getsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
   if (optlen < sizeof(int32_t) || !syscall_user_writable(optval, sizeof(int32_t))) { return -(int64_t)EINVAL; }
 
   int32_t value = 0;
-  if (level == SOL_SOCKET) {
+  if (level == SOL_NETLINK && optname == NETLINK_EXT_ACK) {
+    const struct open_file *file = cell_fd_file(fd);
+    if (!file) { return -EBADF; }
+    if (file->type != OPEN_SOCKET || file->socket_proto != ROUTE_PROTOCOL) { return -ENOPROTOOPT; }
+    value = file->route_ext_ack;
+  } else if (level == SOL_SOCKET) {
     switch (optname) {
     case SO_ERROR:
       value = cell_fd_socket_error((int)fd, true);
@@ -213,6 +219,15 @@ int64_t sys_setsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
   int32_t proto = 0;
   if (!cell_fd_socket_info((int)fd, &type, &proto)) { return -(int64_t)EBADF; }
 
+  if (level == SOL_NETLINK && optname == NETLINK_EXT_ACK) {
+    struct open_file *file = cell_fd_file(fd);
+    if (!file || file->type != OPEN_SOCKET || file->socket_proto != ROUTE_PROTOCOL) { return -ENOPROTOOPT; }
+    int32_t value;
+    int rc = socket_option_int(optval, optlen, &value);
+    if (rc) { return rc; }
+    file->route_ext_ack = value != 0;
+    return 0;
+  }
   if (level == SOL_SOCKET) {
     switch (optname) {
     case SO_REUSEADDR:

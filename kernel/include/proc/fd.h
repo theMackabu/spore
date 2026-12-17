@@ -70,6 +70,7 @@ struct open_file {
       uint32_t socket_uid, bound_ip;
       uint8_t socket_proto;
       uint8_t route_type, route_protocol;
+      bool route_ext_ack;
       struct diag_dump diag;
       uint32_t route_pid;
       uint64_t unix_dgram_id, unix_dgram_peer;
