@@ -18,6 +18,8 @@ enum {
   PR_CAPBSET_DROP = 24,
   PR_GET_SECCOMP = 21,
   PR_SET_SECCOMP = 22,
+  PR_SET_CHILD_SUBREAPER = 36,
+  PR_GET_CHILD_SUBREAPER = 37,
   PR_SET_NO_NEW_PRIVS = 38,
   PR_GET_NO_NEW_PRIVS = 39,
   PR_SET_MDWE = 65,
@@ -81,6 +83,16 @@ int64_t sys_prctl(uint64_t option, uint64_t arg2, uint64_t arg3, uint64_t arg4, 
     return syscall_user_writable(arg2, sizeof(name)) && vmm_copy_to_user(syscall_active_as(), arg2, name, sizeof(name))
              ? 0
              : -(int64_t)EFAULT;
+  }
+  case PR_SET_CHILD_SUBREAPER:
+    cell_current_domain_internal()->child_subreaper = arg2 != 0;
+    return 0;
+  case PR_GET_CHILD_SUBREAPER: {
+    int32_t value = cell_current_domain_internal()->child_subreaper;
+    return syscall_user_writable(arg2, sizeof(value)) &&
+               vmm_copy_to_user(syscall_active_as(), arg2, &value, sizeof(value))
+             ? 0
+             : -EFAULT;
   }
   case PR_SET_NO_NEW_PRIVS:
     if (arg2 != 1 || arg3 || arg4 || arg5) { return -EINVAL; }

@@ -483,13 +483,36 @@ static int orphan_notification(void) {
   return ok;
 }
 
+static int subreaper(void) {
+  pid_t supervisor = fork();
+  if (!supervisor) {
+    int flag = 0, status;
+    if (prctl(PR_SET_CHILD_SUBREAPER, 1) || prctl(PR_GET_CHILD_SUBREAPER, &flag) || flag != 1) { _exit(1); }
+    pid_t self = getpid();
+    pid_t child = fork();
+    if (!child) {
+      if (prctl(PR_GET_CHILD_SUBREAPER, &flag) || flag) { _exit(2); }
+      pid_t grandchild = fork();
+      if (grandchild) { _exit(grandchild < 0); }
+      for (int i = 0; i < 100 && getppid() != self; ++i) {
+        usleep(1000);
+      }
+      _exit(getppid() == self ? 27 : 3);
+    }
+    if (child < 0 || waitpid(child, &status, 0) != child || status) { _exit(4); }
+    _exit(waitpid(-1, &status, 0) > 0 && WIFEXITED(status) && WEXITSTATUS(status) == 27 ? 0 : 5);
+  }
+  int status;
+  return supervisor > 0 && waitpid(supervisor, &status, 0) == supervisor && !status;
+}
+
 static int parent_death_notification(void) {
   pid_t child = -1;
   pthread_t creator;
   int status;
   int ok = pthread_create(&creator, NULL, fork_from_thread, &child) == 0 && pthread_join(creator, NULL) == 0 &&
            child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && !WEXITSTATUS(status);
-  ok = ok && orphan_notification();
+  ok = ok && orphan_notification() && subreaper();
   printf("[spore] parent death notification: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

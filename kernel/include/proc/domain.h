@@ -29,6 +29,7 @@ struct domain {
   bool used;
   bool zombie;
   bool nondumpable;
+  bool child_subreaper;
   uint8_t exit_signal;
   int exit_status;
   int term_signal;

@@ -322,6 +322,15 @@ static void dispatch_parent_notifications(void) {
   draining = false;
 }
 
+static struct domain *orphan_reaper(struct domain *parent) {
+  const struct pid_namespace *ns = pidns_active(parent);
+  for (struct domain *a = cell_find_domain(parent->parent_id); a && pidns_active(a) == ns;
+       a = cell_find_domain(a->parent_id)) {
+    if (a->child_subreaper && !a->zombie) { return a; }
+  }
+  return cell_find_domain(pidns_reaper(parent));
+}
+
 void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor_tid) {
 #ifndef SPORE_NATIVE_PORT
   if (!survivor_tid) { cell_trace_detach_all(parent); }
@@ -344,7 +353,7 @@ void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor
       sweeping = false;
     }
   }
-  struct domain *init = survivor_tid ? parent : cell_find_domain(pidns_reaper(parent));
+  struct domain *init = survivor_tid ? parent : orphan_reaper(parent);
   int adopt_pid = init && !init->zombie ? init->id : 0;
   int adopt_tid = survivor_tid ? survivor_tid : adopt_pid;
   bool queued = false;
