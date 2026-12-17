@@ -206,6 +206,27 @@ static bool populate_proc(struct ramfs *fs, int proc) {
   return true;
 }
 
+static bool populate_classes(struct ramfs *fs, int sys) {
+  int class = ramfs_add_node(fs, sys, "class", true, true);
+  int net = ramfs_add_node(fs, class, "net", true, true);
+  static const char *attrs[] = {"ifindex", "type", "mtu", "address", "operstate", "flags", "carrier", "tx_queue_len"};
+  for (int i = 0; i < 2; ++i) {
+    int dir = ramfs_add_node(fs, net, i ? "eth0" : "lo", true, true);
+    for (size_t k = 0; k < sizeof(attrs) / sizeof(*attrs); ++k) {
+      if (!add_device(fs, dir, attrs[k], i ? RAMFS_DEV_SYS_NET_ETH : RAMFS_DEV_SYS_NET_LO, READ_ONLY_FILE)) {
+        return false;
+      }
+    }
+  }
+  // Spore has one root group and no resource controllers.
+  int filesystems = ramfs_add_node(fs, sys, "fs", true, true);
+  int group = ramfs_add_node(fs, filesystems, "cgroup", true, true);
+  return add_device(fs, group, "cgroup.procs", RAMFS_DEV_SYS_CGROUP_PROCS, READ_ONLY_FILE) &&
+         add_device(fs, group, "cgroup.threads", RAMFS_DEV_SYS_CGROUP_THREADS, READ_ONLY_FILE) &&
+         ramfs_add_boot_file(fs, "/sys/fs/cgroup/cgroup.controllers", "\n", 1, 0444) &&
+         ramfs_add_boot_file(fs, "/sys/fs/cgroup/cgroup.subtree_control", "\n", 1, 0444);
+}
+
 static bool populate_cpu(struct ramfs *fs, int sys) {
   int devices = ramfs_add_node(fs, sys, "devices", true, true);
   int system = ramfs_add_node(fs, devices, "system", true, true);
@@ -233,7 +254,9 @@ bool ramfs_populate(struct ramfs *fs, int root, const struct spore_boot_module *
   ramfs_inode_at(fs, proc)->mode = ramfs_inode_at(fs, sys)->mode = 0040555;
   ramfs_inode_at(fs, tmp)->mode = 0041777;
   if (add_mount(fs, root, "run", RAMFS_MOUNT_RUN) < 0) { return false; }
-  if (!populate_dev(fs, dev) || !populate_proc(fs, proc) || !populate_cpu(fs, sys)) { return false; }
+  if (!populate_dev(fs, dev) || !populate_proc(fs, proc) || !populate_classes(fs, sys) || !populate_cpu(fs, sys)) {
+    return false;
+  }
   for (uint32_t i = 0; modules && i < count; ++i) {
     const struct spore_boot_module *m = &modules[i];
     struct ramfs_node existing;

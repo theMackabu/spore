@@ -1,4 +1,5 @@
 #include "abi/linux/shared/open.h"
+#include "drivers/virtio_net.h"
 #include "exec/stack.h"
 #include "fs/mount_namespace.h"
 #include "fs/procfs.h"
@@ -701,6 +702,77 @@ static int64_t read_generated_device(const struct proc_read *out, size_t (*fill)
   return read_text_device(out, text, text_len);
 }
 
+static int64_t read_group(struct proc_read cursor, bool threads) {
+  size_t n = 0, count = threads ? cell_thread_slot_limit() : cell_domain_slot_limit();
+  for (size_t i = 0; i < count && cursor.len; ++i) {
+    int id;
+    if (threads) {
+      const struct thread *t = cell_thread_slot(i);
+      if (!t || !t->domain || t->state == THREAD_UNUSED) { continue; }
+      id = t->tid;
+    } else {
+      const struct domain *d = cell_domain_slot(i);
+      if (!d || !d->used) { continue; }
+      id = d->id;
+    }
+    id = pidns_self_view(id);
+    if (!id) { continue; }
+    char line[16];
+    size_t len = 0;
+    proc_append_u64(line, sizeof(line), &len, id);
+    proc_append_char(line, sizeof(line), &len, '\n');
+    if (cursor.offset >= len) {
+      cursor.offset -= len;
+      continue;
+    }
+    int64_t result = read_text_device(&cursor, line, len);
+    if (result < 0) { return n ? (int64_t)n : result; }
+    n += result;
+    cursor.len -= result;
+    cursor.buf += result;
+    cursor.offset = 0;
+  }
+  return n;
+}
+
+static int64_t read_interface(const struct proc_read *out, const struct vfs_node *node) {
+  bool lo = node->device == RAMFS_DEV_SYS_NET_LO;
+  const struct net_namespace *ns = out->domain->net_ns;
+  if (!lo && ns) { return -2; }
+  struct net_config cfg;
+  net_get_config(&cfg);
+  bool up = lo ? (!ns || ns->lo_up) : cfg.local_ip != 0;
+  const char *attr = node->ramfs.name;
+  char text[40];
+  size_t len = 0;
+  if (str_eq(attr, "address")) {
+    for (int i = 0; i < 6; ++i) {
+      if (i) { proc_append_char(text, sizeof(text), &len, ':'); }
+      proc_append_hex_digits(text, sizeof(text), &len, lo ? 0 : net_local_mac[i], 2);
+    }
+  } else if (str_eq(attr, "operstate")) {
+    proc_append_str(text, sizeof(text), &len, up ? "up" : "down");
+  } else if (str_eq(attr, "flags")) {
+    proc_append_hex(text, sizeof(text), &len, (lo ? 8 : 0x1002) | up, 4);
+  } else {
+    unsigned value = 0;
+    if (str_eq(attr, "ifindex")) {
+      value = lo ? 1 : 2;
+    } else if (str_eq(attr, "type")) {
+      value = lo ? 772 : 1;
+    } else if (str_eq(attr, "mtu")) {
+      value = lo ? 65536 : 1500;
+    } else if (str_eq(attr, "carrier")) {
+      value = up;
+    } else if (str_eq(attr, "tx_queue_len")) {
+      value = lo ? 0 : VIRTIO_NET_QUEUE_SIZE;
+    }
+    proc_append_u64(text, sizeof(text), &len, value);
+  }
+  proc_append_char(text, sizeof(text), &len, '\n');
+  return read_text_device(out, text, len);
+}
+
 static bool sys_cpu_in_set(uint32_t cpu, enum ramfs_device device) {
   switch (device) {
   case RAMFS_DEV_SYS_CPU_POSSIBLE:
@@ -958,6 +1030,14 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_fs_ram0_text);
   case RAMFS_DEV_FS_TMP:
     return read_generated_device(&out, proc_fs_tmp_text);
+  case RAMFS_DEV_PROC_PID_CGROUP:
+    return read_text_device(&out, "0::/\n", 5);
+  case RAMFS_DEV_SYS_CGROUP_PROCS:
+  case RAMFS_DEV_SYS_CGROUP_THREADS:
+    return read_group(out, file->node.device == RAMFS_DEV_SYS_CGROUP_THREADS);
+  case RAMFS_DEV_SYS_NET_LO:
+  case RAMFS_DEV_SYS_NET_ETH:
+    return read_interface(&out, &file->node);
   case RAMFS_DEV_SYS_CPU_POSSIBLE:
   case RAMFS_DEV_SYS_CPU_PRESENT:
   case RAMFS_DEV_SYS_CPU_ONLINE: {

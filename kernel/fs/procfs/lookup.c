@@ -14,6 +14,7 @@ static const struct proc_entry {
   enum ramfs_device device;
   uint8_t type;
 } entries[] = {
+  {"cgroup", RAMFS_DEV_PROC_PID_CGROUP, VFS_DT_REG},
   {"stat", RAMFS_DEV_PROC_PID_STAT, VFS_DT_REG},
   {"status", RAMFS_DEV_PROC_PID_STATUS, VFS_DT_REG},
   {"environ", RAMFS_DEV_PROC_PID_ENVIRON, VFS_DT_REG},

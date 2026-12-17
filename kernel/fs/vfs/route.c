@@ -174,6 +174,10 @@ static bool lookup_ramfs(struct ramfs *fs, int root, const char *path, struct vf
 }
 
 bool vfs_lookup_component(const char *path, bool nofollow, struct vfs_node *out) {
+  if (path_is_mount(path, "/sys/class/net/eth0") && cell_current_domain_internal() &&
+      cell_current_domain_internal()->net_ns) {
+    return false;
+  }
   struct ramfs_route mounted = mountns_lookup(path);
   if (mounted.boot && mounted.boot->device == VFS_DEV_PROC && mounted.path[1]) {
     char proc[CELL_PATH_MAX], base[CELL_PATH_MAX];
@@ -302,7 +306,14 @@ int vfs_next_dirent(const struct vfs_node *dir, uint64_t *cursor, struct vfs_dir
   ++vfs_stat_counters.next_dirent_count;
   if (cursor == NULL) { return 0; }
   if (dir->backend == VFS_EXT2) { return ext2_next_dirent(vfs_root_ext2, &dir->ext2, cursor, out); }
-  if (dir->backend == VFS_RAMFS && ramfs_next_dirent(dir->ramfs.fs, dir->ramfs.index, cursor, out)) { return 1; }
+  if (dir->backend == VFS_RAMFS) {
+    while (ramfs_next_dirent(dir->ramfs.fs, dir->ramfs.index, cursor, out)) {
+      if (dir->ramfs.mount == RAMFS_MOUNT_SYS && str_eq(out->name, "eth0") && cell_current_domain_internal()->net_ns) {
+        continue;
+      }
+      return 1;
+    }
+  }
   return vfs_proc_next_dirent(dir, cursor, out);
 }
 
