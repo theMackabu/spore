@@ -146,7 +146,7 @@ void timer_init(uint64_t hhdm_offset) {
   gic_cpu_init();
   pl011_enable_rx_irq();
   arm_virtual_timer();
-  kprintf("[spore] scheduler 100Hz, gicv3 up\n");
+  kprintf("[kernel] scheduler 100Hz, gicv3 up\n");
 }
 
 void timer_cpu_init(uint32_t cpu) {

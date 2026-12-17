@@ -22,7 +22,7 @@ struct ext2_fs *boot_mount_disk(uint64_t hhdm_offset) {
   if (!virtio_blk_init(hhdm_offset)) { return NULL; }
   if (ext2_mount_rw(&disk, disk_read, disk_write, NULL)) { return &disk; }
   if (app_mode) { boot_fail(BOOT_INIT_FAILED, "cannot mount data volume"); }
-  kprintf("[spore] ext2: mount failed\n");
+  kprintf("[kernel] ext2: mount failed\n");
   return NULL;
 }
 

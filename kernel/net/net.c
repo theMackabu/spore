@@ -339,7 +339,7 @@ bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, uint32_t 
     return cell_net_deliver_udp(ns, dst_ip, ttl, src_port, dst_port, payload, len);
   }
   if (!cell_egress_allowed(NET_IP_UDP, dst_ip, dst_port)) {
-    kprintf("[spore] net: tx denied proto=udp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
+    kprintf("[kernel] net: tx denied proto=udp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
   }
   struct ipv4_frame frame;
@@ -392,7 +392,7 @@ bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src
     return true;
   }
   if (!cell_egress_allowed(NET_IP_TCP, dst_ip, dst_port)) {
-    kprintf("[spore] net: tx denied proto=tcp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
+    kprintf("[kernel] net: tx denied proto=tcp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
   }
   struct ipv4_frame frame;
@@ -532,7 +532,7 @@ void net_init(void) {
   for (size_t i = 0; i < ARP_PENDING_ENTRIES; ++i) {
     arp_pending[i].used = false;
   }
-  kprintf("[spore] net: ipv4 fallback 10.0.2.15 gateway 10.0.2.2; waiting for network.service\n");
+  kprintf("[kernel] net: ipv4 fallback 10.0.2.15 gateway 10.0.2.2; waiting for network.service\n");
 }
 
 void net_get_config(struct net_config *out) {
@@ -561,7 +561,7 @@ void net_set_config(const struct net_config *cfg) {
   for (size_t i = 0; i < ARP_PENDING_ENTRIES; ++i) {
     arp_pending[i].used = false;
   }
-  kprintf("[spore] net: ipv4 %u.%u.%u.%u gateway %u.%u.%u.%u dns %u.%u.%u.%u\n", (unsigned)(local_ip & 0xffu),
+  kprintf("[kernel] net: ipv4 %u.%u.%u.%u gateway %u.%u.%u.%u dns %u.%u.%u.%u\n", (unsigned)(local_ip & 0xffu),
           (unsigned)((local_ip >> 8) & 0xffu), (unsigned)((local_ip >> 16) & 0xffu),
           (unsigned)((local_ip >> 24) & 0xffu), (unsigned)(gateway_ip & 0xffu), (unsigned)((gateway_ip >> 8) & 0xffu),
           (unsigned)((gateway_ip >> 16) & 0xffu), (unsigned)((gateway_ip >> 24) & 0xffu), (unsigned)(dns_ip & 0xffu),

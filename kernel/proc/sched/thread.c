@@ -276,7 +276,7 @@ void cell_timer_tick(struct trap_frame *frame, bool from_lower_el) {
   if (from_lower_el) { ++current->cpu_ticks; }
   struct domain *domain = current->domain;
   if (cell_charge_cpu_budget(domain, from_lower_el)) {
-    kprintf("[spore] domain %d exceeded CPU budget -> killed\n", domain->id);
+    kprintf("[kernel] domain %d exceeded CPU budget -> killed\n", domain->id);
     if (from_lower_el) {
       cell_exit_group_current(137, frame);
     } else {

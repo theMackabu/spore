@@ -87,22 +87,22 @@ bool virtio_net_init(uint64_t hhdm_offset) {
 
   enum virtio_features features = virtio_negotiate(mmio_base);
   if (features != VIRTIO_FEATURES_OK) {
-    kprintf("[spore] virtio-net: %s\n", features == VIRTIO_VERSION_MISSING ? "VERSION_1 missing" : "features rejected");
+    kprintf("[kernel] virtio-net: %s\n", features == VIRTIO_VERSION_MISSING ? "VERSION_1 missing" : "features rejected");
     return false;
   }
 
   if (!virtq_alloc(&rxq, hhdm) || !virtq_alloc(&txq, hhdm)) {
-    kprintf("[spore] virtio-net: queue allocation failed\n");
+    kprintf("[kernel] virtio-net: queue allocation failed\n");
     return false;
   }
   for (unsigned i = 0; i < QUEUE_SIZE; i += FRAMES_PER_PAGE) {
     if ((!rx_pa[i] && !allocate_frames(rx_pa, rx_buf, i)) || (!tx_pa[i] && !allocate_frames(tx_pa, tx_buf, i))) {
-      kprintf("[spore] virtio-net: frame buffer allocation failed\n");
+      kprintf("[kernel] virtio-net: frame buffer allocation failed\n");
       return false;
     }
   }
   if (!virtq_setup(mmio_base, RX_QUEUE, QUEUE_SIZE, &rxq) || !virtq_setup(mmio_base, TX_QUEUE, QUEUE_SIZE, &txq)) {
-    kprintf("[spore] virtio-net: queue too small\n");
+    kprintf("[kernel] virtio-net: queue too small\n");
     return false;
   }
   for (uint16_t i = 0; i < QUEUE_SIZE; ++i) {
@@ -120,7 +120,7 @@ bool virtio_net_init(uint64_t hhdm_offset) {
     tx_inflight[i] = false;
     tx_len[i] = 0;
   }
-  kprintf("[spore] virtio-net: mmio %p up rxq=%u txq=%u\n", (void *)(uintptr_t)mmio_base, (unsigned)QUEUE_SIZE,
+  kprintf("[kernel] virtio-net: mmio %p up rxq=%u txq=%u\n", (void *)(uintptr_t)mmio_base, (unsigned)QUEUE_SIZE,
           (unsigned)QUEUE_SIZE);
   return true;
 }

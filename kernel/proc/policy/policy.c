@@ -144,7 +144,7 @@ bool cell_egress_allowed(uint8_t proto, uint32_t ip, uint16_t port) {
   const struct egress_rule *rule = &domain->caps->egress;
   bool allowed = rule->protocol == proto && rule->port == port && (ip & rule->mask) == rule->address;
   if (!allowed) {
-    kprintf("[spore] egress denied domain=%d proto=%u dst=%x:%u\n", domain->id, (unsigned)proto, (unsigned)ip,
+    kprintf("[kernel] egress denied domain=%d proto=%u dst=%x:%u\n", domain->id, (unsigned)proto, (unsigned)ip,
             (unsigned)port);
   }
   return allowed;
@@ -234,6 +234,6 @@ int cell_apply_policy(const char *manifest) {
   }
   cell_policy_release(domain->caps);
   domain->caps = published;
-  kprintf("[spore] policy applied: %s\n", manifest);
+  kprintf("[kernel] policy applied: %s\n", manifest);
   return 0;
 }

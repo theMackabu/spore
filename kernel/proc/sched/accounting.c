@@ -124,6 +124,6 @@ int cell_set_budget(int domain_id, uint64_t ticks) {
   if (domain == NULL) { return -3; }
   domain->budget.max_ticks = ticks;
   domain->budget.remaining_ticks = ticks;
-  if (ticks != 0) { kprintf("[spore] domain %d CPU budget set to %u ticks\n", domain->id, (unsigned)ticks); }
+  if (ticks != 0) { kprintf("[kernel] domain %d CPU budget set to %u ticks\n", domain->id, (unsigned)ticks); }
   return 0;
 }

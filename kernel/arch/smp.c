@@ -61,7 +61,7 @@ void smp_init_topology(const struct limine_mp_response *mp) {
       smp_cpus[smp_present_count++].boot_cpu = cpu;
     }
   }
-  kprintf("[spore] smp: topology has %u present CPU%s\n", smp_present_count, smp_present_count == 1 ? "" : "s");
+  kprintf("[kernel] smp: topology has %u present CPU%s\n", smp_present_count, smp_present_count == 1 ? "" : "s");
 }
 
 void smp_boot_parked_secondaries(void) {
@@ -78,7 +78,7 @@ void smp_boot_parked_secondaries(void) {
       spin_relax();
     }
   }
-  kprintf("[spore] smp: %u/%u CPU%s booted\n", started, smp_present_count, smp_present_count == 1 ? "" : "s");
+  kprintf("[kernel] smp: %u/%u CPU%s booted\n", started, smp_present_count, smp_present_count == 1 ? "" : "s");
 }
 
 [[noreturn]] void smp_secondary_main(const struct limine_mp_info *info) {

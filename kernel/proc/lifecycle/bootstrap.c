@@ -38,7 +38,7 @@ static void derive_table_sizes(size_t *domains, size_t *threads, size_t *mms, si
 }
 
 static void halt_table_init_failure(const char *name) {
-  kprintf("[spore] failed to allocate %s table\n", name);
+  kprintf("[kernel] failed to allocate %s table\n", name);
   arch_halt();
 }
 
@@ -62,7 +62,7 @@ void cell_system_init(void) {
   if (!cell_fd_table_reset(open_file_count)) { halt_table_init_failure("open-file"); }
   cell_accounting_reset();
   cell_tty_reset();
-  kprintf("[spore] process tables: domains=%u threads=%u mms=%u open-files=%u\n", (unsigned)domain_count,
+  kprintf("[kernel] process tables: domains=%u threads=%u mms=%u open-files=%u\n", (unsigned)domain_count,
           (unsigned)thread_count, (unsigned)mm_count, (unsigned)open_file_count);
 }
 
@@ -96,6 +96,6 @@ bool cell_create_init(const struct init_program *program, struct user_address_sp
   thread->state = THREAD_RUNNABLE;
   arch_init_user_frame(&thread->tf, entry, sp, cell_domain_as(domain)->freebsd_abi);
   cell_set_current_thread(thread);
-  kprintf("[spore] booting... domain %d / thread %d\n", domain->id, thread->tid);
+  kprintf("[kernel] booting... domain %d / thread %d\n", domain->id, thread->tid);
   return true;
 }

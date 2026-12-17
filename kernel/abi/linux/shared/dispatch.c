@@ -235,7 +235,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
   uint64_t a5 = args[5];
 
   if (!cell_syscall_allowed(nr)) {
-    kprintf("[spore] syscall denied nr=%d\n", (int)nr);
+    kprintf("[kernel] syscall denied nr=%d\n", (int)nr);
     return -(int64_t)EPERM;
   }
 

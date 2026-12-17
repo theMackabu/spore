@@ -174,16 +174,16 @@ bool virtio_blk_init(uint64_t hhdm_offset) {
       uint16_t magic = (uint16_t)super[56] | ((uint16_t)super[57] << 8);
       if (magic == 0xef53u) {
         root_base = base;
-        kprintf("[spore] virtio-blk: mmio %p ext2 magic 0x%x\n", (void *)(uintptr_t)root_base, (unsigned)magic);
+        kprintf("[kernel] virtio-blk: mmio %p ext2 magic 0x%x\n", (void *)(uintptr_t)root_base, (unsigned)magic);
         return select_device(root_base);
       }
       if (boot_base == 0) { boot_base = base; }
-      kprintf("[spore] virtio-blk: mmio %p skipped magic 0x%x\n", (void *)(uintptr_t)base, (unsigned)magic);
+      kprintf("[kernel] virtio-blk: mmio %p skipped magic 0x%x\n", (void *)(uintptr_t)base, (unsigned)magic);
       blk_ready = false;
     }
   }
   if (root_base == 0) {
-    kprintf("[spore] virtio-blk: root disk not present\n");
+    kprintf("[kernel] virtio-blk: root disk not present\n");
     return false;
   }
   return false;
