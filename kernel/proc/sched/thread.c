@@ -105,6 +105,7 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader) {
 void cell_release_thread(struct thread *thread) {
   if (thread == NULL || thread->domain == NULL) { return; }
   struct domain *domain = thread->domain;
+  cell_pidfd_thread_exit(domain, thread->tid);
   if (domain->refcount > 0) { --domain->refcount; }
   cell_clear_wait(thread);
   pidns_drop_id(thread->pid_entry);

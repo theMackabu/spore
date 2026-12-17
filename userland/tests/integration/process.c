@@ -224,14 +224,17 @@ int integration_exec_private_data(void) {
   return ok;
 }
 
-static void *check_proc_thread(void *unused) {
-  (void)unused;
+static void *check_proc_thread(void *fd_out) {
   int tid = (int)syscall(SYS_GETTID);
   int pid = getpid();
   char expected[64], target[64];
   int len = snprintf(expected, sizeof(expected), "%d/task/%d", pid, tid);
   int ok =
     tid != pid && readlink("/proc/thread-self", target, sizeof(target)) == len && memcmp(target, expected, len) == 0;
+  if (syscall(SYS_pidfd_open, tid, 0) != -1 || errno != ENOENT) { return NULL; }
+  int thread_fd = syscall(SYS_pidfd_open, tid, O_EXCL); // PIDFD_THREAD
+  if (thread_fd < 0) { return NULL; }
+  *(int *)fd_out = thread_fd;
   char comm[16] = {0};
   ok = ok && !prctl(PR_SET_NAME, "worker") && !prctl(PR_GET_NAME, comm) && !strcmp(comm, "worker");
   int fd = open("/proc/thread-self/comm", O_RDONLY);
@@ -266,9 +269,15 @@ int integration_proc_self_links(void) {
   if (prctl(PR_GET_NAME, before)) { return 0; }
   pthread_t worker;
   void *result = NULL;
-  if (pthread_create(&worker, NULL, check_proc_thread, NULL) != 0 || pthread_join(worker, &result) != 0 || !result) {
+  int thread_fd = -1;
+  if (pthread_create(&worker, NULL, check_proc_thread, &thread_fd) != 0 || pthread_join(worker, &result) != 0 ||
+      !result) {
     return 0;
   }
+  struct pollfd p = {.fd = thread_fd, .events = POLLIN};
+  int ready = poll(&p, 1, 1000);
+  close(thread_fd);
+  if (ready != 1 || !(p.revents & POLLIN)) { return 0; }
   if (prctl(PR_GET_NAME, after) || strcmp(before, after)) { return 0; }
   char exe[128];
   char cwd[128];

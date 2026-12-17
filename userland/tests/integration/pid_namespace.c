@@ -17,6 +17,9 @@ static int namespace_init(pid_t outside, int ready, int inherited) {
   char foreign[64];
   snprintf(foreign, sizeof(foreign), "/proc/%d/status", outside);
   if (outside <= 1 || !kill(outside, 0) || errno != ESRCH || !access(foreign, F_OK) || errno != ENOENT) { return 3; }
+  int self_fd = syscall(SYS_pidfd_open, 1, 0);
+  if (self_fd < 0 || syscall(SYS_pidfd_open, outside, 0) != -1 || errno != ESRCH) { return 12; }
+  close(self_fd);
   pid_t child = fork();
   if (!child) {
     if (getpid() != 2 || getppid() != 1 || unshare(CLONE_NEWPID) || getpid() != 2) { _exit(4); }

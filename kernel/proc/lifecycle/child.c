@@ -1,6 +1,7 @@
 #include "abi/linux/shared/usage.h"
 #include "arch/smp.h"
 #include "proc/domain.h"
+#include "proc/fd.h"
 #include "proc/memory.h"
 #include "proc/pid_namespace.h"
 #include "proc/process.h"
@@ -42,6 +43,7 @@ static int reap(struct domain *parent, struct domain *child, uint64_t status_add
   if (usage_addr && linux_write_rusage(parent, usage_addr, &usage) < 0) { return -EFAULT; }
   cell_merge_usage(&parent->children_usage, &usage);
   int id = pidns_local(pidns_active(parent), child->id);
+  cell_pidfd_reap(child);
   child->parent_id = 0;
   if (child != cell_current_domain_internal() && !domain_has_running_thread(child)) { cell_destroy_domain(child); }
   return id;
@@ -59,6 +61,7 @@ static int wait_result(struct domain *parent, int pid, uint64_t status_addr, uin
 }
 
 void cell_wake_parent_of(struct domain *child) {
+  if (child->zombie) { cell_pidfd_exit(child); }
   cell_wake_vfork_parent_of(child->id);
   if (!child->parent_id) {
     cell_reap_namespace_orphan(child);

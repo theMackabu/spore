@@ -32,6 +32,7 @@ enum open_file_type {
   OPEN_SIGNALFD,
   OPEN_INOTIFY,
   OPEN_URING,
+  OPEN_PIDFD,
   OPEN_PTY,
 };
 
@@ -173,12 +174,22 @@ struct open_file {
       uint16_t eventfd_waiters;
       bool eventfd_semaphore;
     };
+    struct {
+      struct open_file *next, **link;
+      int id;
+      bool thread, exited;
+    } pidfd;
     uint64_t signalfd_mask;
     struct inotify_state *inotify;
     struct uring ring;
   };
 };
 
+int cell_pidfd_open(int pid, unsigned flags);
+void cell_pidfd_close(struct open_file *file);
+void cell_pidfd_exit(struct domain *target);
+void cell_pidfd_reap(struct domain *target);
+void cell_pidfd_thread_exit(struct domain *target, int tid);
 size_t cell_open_file_limit(void);
 bool cell_fd_table_reset(size_t capacity);
 int cell_reserve_fd(struct domain *domain);

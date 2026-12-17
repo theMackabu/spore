@@ -11,6 +11,7 @@ enum cell_poll_events {
   CELL_POLLERR = 0x0008,
   CELL_POLLHUP = 0x0010,
   CELL_POLLNVAL = 0x0020,
+  CELL_POLLRDNORM = 0x0040,
 };
 
 int cell_ppoll_current(uint64_t fds, uint64_t nfds, bool has_timeout, uint64_t timeout_ticks, const uint64_t *mask,

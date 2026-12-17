@@ -54,6 +54,7 @@ struct domain {
   uint64_t last_unsupported_ioctl;
   struct process_mm *mm;
   struct fd_table files;
+  struct open_file *pidfds;
   int oom_score_adj;
   uint64_t io_calls[2], io_chars[2], io_bytes[2];
   uint32_t nofile_soft, nofile_hard;

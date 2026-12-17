@@ -789,6 +789,14 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     proc_append_u64(text, sizeof(text), &n, valid ? (st.mount_id ? st.mount_id : st.dev_id) : 0);
     proc_append_str(text, sizeof(text), &n, "\nino:\t");
     proc_append_u64(text, sizeof(text), &n, valid ? st.ino : f->file_id);
+    if (f->type == OPEN_PIDFD) {
+      proc_append_str(text, sizeof(text), &n, "\nPid:\t");
+      if (f->pidfd.id) {
+        proc_append_u64(text, sizeof(text), &n, pidns_local(vfs_proc_view(file->node.access), f->pidfd.id));
+      } else {
+        proc_append_str(text, sizeof(text), &n, "-1");
+      }
+    }
     proc_append_char(text, sizeof(text), &n, '\n');
     return read_text_device(&out, text, n);
   }

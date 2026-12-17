@@ -222,6 +222,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_IO_URING_SETUP] = &&l_uring_setup,
     [SYS_IO_URING_ENTER] = &&l_uring_enter,
     [SYS_IO_URING_REGISTER] = &&l_uring_register,
+    [SYS_PIDFD_OPEN] = &&l_pidfd_open,
     [SYS_CLONE3] = &&l_enosys,
     [SYS_CLOSE_RANGE] = &&l_close_range,
     [SYS_FACCESSAT2] = &&l_faccessat2,
@@ -322,6 +323,8 @@ l_exit:
 l_exit_group:
   cell_exit_group_current((int)a0, f);
   return SYSCALL_SWITCHED;
+l_pidfd_open:
+  return cell_pidfd_open((int)a0, (unsigned)a1);
 l_getpid:
   return pidns_self_view(cell_current_pid());
 l_getppid:

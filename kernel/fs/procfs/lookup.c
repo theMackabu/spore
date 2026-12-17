@@ -239,6 +239,10 @@ bool vfs_proc_node_live(const struct vfs_node *node) {
 
 static size_t fd_link_target(const struct domain *d, int fd, char *out, size_t cap) {
   struct open_file *file = cell_file_at(d, fd);
+  if (file->type == OPEN_PIDFD) {
+    copy_cstr(out, cap, "anon_inode:[pidfd]");
+    return kstrlen(out);
+  }
   if (file->type != OPEN_SOCKET && file->type != OPEN_UNIX_STREAM && file->type != OPEN_UNIX_LISTENER &&
       file->path[0] && kstrlen(file->path) < cap) {
     copy_cstr(out, cap, file->path);

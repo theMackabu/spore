@@ -5,8 +5,11 @@
 #include <fcntl.h>
 #include <linux/rtnetlink.h>
 #include <linux/sockios.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/epoll.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -229,9 +232,62 @@ static int sockets(void) {
   return ok;
 }
 
+static int pidfd_lifetime(int by_signal) {
+  int gate[2];
+  if (pipe(gate)) { return 0; }
+  pid_t child = fork();
+  if (!child) {
+    close(gate[1]);
+    char c;
+    read(gate[0], &c, 1);
+    _exit(17);
+  }
+  close(gate[0]);
+  if (child < 0) {
+    close(gate[1]);
+    return 0;
+  }
+  int fd = syscall(SYS_pidfd_open, child, O_NONBLOCK);
+  int ep = epoll_create1(EPOLL_CLOEXEC);
+  struct epoll_event ev = {.events = EPOLLIN | EPOLLET, .data.u64 = 77};
+  struct pollfd watch = {.fd = dup(fd), .events = POLLIN};
+  char buf[256], path[64], expected[64];
+  snprintf(path, sizeof(path), "/proc/self/fdinfo/%d", watch.fd);
+  snprintf(expected, sizeof(expected), "Pid:\t%d\n", child);
+  int ok = fd >= 0 && watch.fd >= 0 && ep >= 0 && fcntl(fd, F_GETFD) == FD_CLOEXEC &&
+           (fcntl(fd, F_GETFL) & O_NONBLOCK) && read(fd, buf, 1) == -1 && errno == EINVAL && !poll(&watch, 1, 0) &&
+           !epoll_ctl(ep, EPOLL_CTL_ADD, watch.fd, &ev) && contents(path, buf, sizeof(buf), 32) > 0 &&
+           strstr(buf, expected);
+  close(fd);
+  if (by_signal) { ok &= kill(child, SIGKILL) == 0; }
+  close(gate[1]);
+  ok = ok && epoll_wait(ep, &ev, 1, 2000) == 1 && ev.data.u64 == 77 && ev.events == EPOLLIN &&
+       poll(&watch, 1, 0) == 1 && watch.revents == POLLIN;
+  int zombie = syscall(SYS_pidfd_open, child, 0);
+  int status;
+  int waited = waitpid(child, &status, 0);
+  ok = ok && zombie >= 0 && waited == child &&
+       (by_signal ? (WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL)
+                  : (WIFEXITED(status) && WEXITSTATUS(status) == 17)) &&
+       poll(&watch, 1, 0) == 1 && watch.revents == (POLLIN | POLLHUP) && epoll_wait(ep, &ev, 1, 0) == 1 &&
+       (ev.events & EPOLLHUP) && contents(path, buf, sizeof(buf), 32) > 0 && strstr(buf, "Pid:\t-1\n") &&
+       syscall(SYS_pidfd_open, child, 0) == -1 && errno == ESRCH;
+  close(zombie);
+  close(watch.fd);
+  close(ep);
+  return ok;
+}
+
+static int pidfds(void) {
+  int ok = syscall(SYS_pidfd_open, 0, 0) == -1 && errno == EINVAL && syscall(SYS_pidfd_open, getpid(), 1) == -1 &&
+           errno == EINVAL && pidfd_lifetime(0) && pidfd_lifetime(1);
+  printf("[spore] pidfd exit and reaping: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return a && b && c && d;
+  return pidfds() && a && b && c && d;
 }
