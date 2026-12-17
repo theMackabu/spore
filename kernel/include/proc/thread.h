@@ -127,6 +127,7 @@ struct thread {
   uint32_t fsuid, fsgid;
   int running_cpu;
   uint64_t affinity;
+  uint32_t personality;
   int8_t nice;
   uint8_t sched_credit;
   struct cpu_time cpu_time;

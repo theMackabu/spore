@@ -225,6 +225,10 @@ static int nice_levels(void) {
 
 static int scheduling_queries(void) {
   struct sched_param param = {.sched_priority = 12};
+  if (syscall(SYS_personality, 0xffffffffUL) != 0 || syscall(SYS_personality, 0x40000) != 0 ||
+      syscall(SYS_personality, 0xffffffffUL) != 0x40000 || syscall(SYS_personality, 0) != 0x40000) {
+    return 0;
+  }
   return nice_levels() && cpu_affinity() && sched_getscheduler(0) == SCHED_OTHER && !sched_getparam(getpid(), &param) &&
          !param.sched_priority && sched_getscheduler(-1) == -1 && errno == EINVAL;
 }

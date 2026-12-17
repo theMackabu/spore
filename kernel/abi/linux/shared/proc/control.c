@@ -192,3 +192,16 @@ int sys_kcmp(int pid1, int pid2, int type, uint64_t idx1, uint64_t idx2) {
     return -EINVAL;
   }
 }
+
+// The Linux ABI uses a fixed, bottom-up address layout. Accept the flags
+// describing that layout and reject modes that require a different ABI.
+int sys_personality(uint32_t persona) {
+  enum { ADDR_NO_RANDOMIZE = 0x40000, ADDR_COMPAT_LAYOUT = 0x200000 };
+  struct thread *t = cell_current_thread_internal();
+  uint32_t previous = t->personality;
+  if (persona != UINT32_MAX) {
+    if (persona & ~(ADDR_NO_RANDOMIZE | ADDR_COMPAT_LAYOUT)) { return -EINVAL; }
+    t->personality = persona;
+  }
+  return (int)previous;
+}

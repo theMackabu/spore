@@ -98,6 +98,7 @@ struct thread *cell_alloc_thread(struct domain *domain, bool leader) {
       threads[i].domain = domain;
       const struct thread *parent = cell_current_thread_internal();
       threads[i].affinity = parent ? parent->affinity : UINT64_MAX;
+      threads[i].personality = parent ? parent->personality : 0;
       threads[i].nice = parent ? parent->nice : 0;
       threads[i].sched_credit = 39;
       threads[i].fsuid = parent ? parent->fsuid : domain->euid;
