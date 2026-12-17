@@ -113,6 +113,19 @@ userland/prebuilt/id /bin/id
 userland/prebuilt/who /bin/who
 userland/prebuilt/tee /bin/tee
 userland/programs/logger /bin/logger
+userland/prebuilt/ss /sbin/ss
+userland/prebuilt/libmnl.so.0.2.0 /usr/lib/libmnl.so.0.2.0
+symlink libmnl.so.0.2.0 /usr/lib/libmnl.so.0
+userland/prebuilt/lsblk /bin/lsblk
+userland/prebuilt/libblkid.so.1.1.0 /usr/lib/libblkid.so.1.1.0
+symlink libblkid.so.1.1.0 /usr/lib/libblkid.so.1
+userland/prebuilt/libmount.so.1.1.0 /usr/lib/libmount.so.1.1.0
+symlink libmount.so.1.1.0 /usr/lib/libmount.so.1
+userland/prebuilt/libsmartcols.so.1.1.0 /usr/lib/libsmartcols.so.1.1.0
+symlink libsmartcols.so.1.1.0 /usr/lib/libsmartcols.so.1
+userland/prebuilt/libeconf.so.0.8.3 /usr/lib/libeconf.so.0.8.3
+symlink libeconf.so.0.8.3 /usr/lib/libeconf.so.0
+
 userland/prebuilt/ldd /usr/bin/ldd
 userland/prebuilt/getconf /usr/bin/getconf
 userland/prebuilt/locale /usr/bin/locale

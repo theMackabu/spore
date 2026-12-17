@@ -638,6 +638,55 @@
       "share_tree": "usr/share/zoneinfo"
     },
     {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/iproute2-ss-6.17.0-r0.apk",
+      "sha256": "942732a0f2d905a0934c3806568065b2463c05be0e9d5e545707ec3164047179",
+      "files": [
+        "sbin/ss"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libmnl-1.0.5-r2.apk",
+      "sha256": "e4d193a3cb4a44defd722292edde361e941b891ed93fcea94bbcf13b0972c5bb",
+      "files": [
+        "usr/lib/libmnl.so.0.2.0"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/lsblk-2.41.6-r1.apk",
+      "sha256": "f0cf12984c413dc1774c79f6fe1ee339337afa1eb8006adcbdaa197bfdf9a399",
+      "files": [
+        "bin/lsblk"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libblkid-2.41.6-r1.apk",
+      "sha256": "0372923ddcaa28ec8f97992d2a03338ab6dde89686727c6ee54c210725e84724",
+      "files": [
+        "usr/lib/libblkid.so.1.1.0"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libmount-2.41.6-r1.apk",
+      "sha256": "81aa5a35ec63c681f2b4d585f66d8fc5f9c531711f2c3daadb9d7a8c58d086c8",
+      "files": [
+        "usr/lib/libmount.so.1.1.0"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libsmartcols-2.41.6-r1.apk",
+      "sha256": "b9dc7207a94ecfe960c43e3a2447712b78da7a188647c57b2286f4cb57bf3267",
+      "files": [
+        "usr/lib/libsmartcols.so.1.1.0"
+      ]
+    },
+    {
+      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libeconf-0.8.3-r0.apk",
+      "sha256": "d450d85a7ee3b9940639c0f6ea2f8b7feea821bbc3828256ec784437082aefde",
+      "files": [
+        "usr/lib/libeconf.so.0.8.3"
+      ]
+    },
+    {
       "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mandoc-1.14.6-r14.apk",
       "sha256": "a1c25092a1603f5c0694fbec757aff5afac26ffae0d45597c49731ef9b8bcb86",
       "files": [
