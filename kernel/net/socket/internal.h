@@ -39,12 +39,22 @@ static inline void socket_index_remove(struct open_file **bucket, struct open_fi
   }
 }
 
-struct sockaddr_in_cell {
-  uint16_t sin_family;
-  uint16_t sin_port;
-  uint32_t sin_addr;
-  uint8_t sin_zero[8];
-};
+// A dual-stack wildcard participates in both port spaces. A concrete
+// address participates only in the address family to which it belongs.
+static inline bool socket_family(const struct open_file *f, bool v6) {
+  if (f->bound_ip) return net_is_v6(f->bound_ip) == v6;
+  return v6 ? f->inet6 : !f->v6only;
+}
+static inline bool socket_overlap(const struct open_file *a, const struct open_file *b) {
+  if (a->bound_ip && b->bound_ip) return a->bound_ip == b->bound_ip;
+  return (socket_family(a, false) && socket_family(b, false)) || (socket_family(a, true) && socket_family(b, true));
+}
+static inline bool socket_destination(const struct open_file *file, net_ip_t peer) {
+  if (!socket_family(file, net_is_v6(peer))) return false;
+  if (!file->bound_ip) return true;
+  if (net_loopback(peer)) return file->bound_ip == peer;
+  return !net_loopback(file->bound_ip);
+}
 
 enum tcp_socket_state {
   TCP_CLOSED,
@@ -63,16 +73,16 @@ uint32_t socket_effective_rcvlowat(const struct open_file *file);
 
 struct socket_datagram {
   struct socket_datagram *next;
-  uint32_t ip;
+  net_ip_t ip;
   uint16_t port, len;
   uint8_t ttl;
   struct unix_name unix_name;
   uint8_t data[CELL_DGRAM_RX_CAP];
 };
 
-bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
+bool dgram_push_from(struct open_file *file, net_ip_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
                      const void *data, size_t len);
-bool dgram_push_rx(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const void *data, size_t len);
+bool dgram_push_rx(struct open_file *file, net_ip_t ip, uint8_t ttl, uint16_t port, const void *data, size_t len);
 void dgram_clear_rx(struct open_file *file);
 void udp_release_file(struct open_file *file);
 typedef int (*socket_copy_out)(void *destination, const uint8_t *src, size_t len);

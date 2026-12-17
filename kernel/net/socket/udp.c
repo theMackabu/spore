@@ -52,7 +52,8 @@ static struct open_file *udp_socket_for_fd(struct domain *domain, int fd) {
 static bool udp_local_port_in_use(uint16_t port, const struct open_file *except) {
   if (port == 0) { return false; }
   for (struct open_file *file = *udp_port_bucket(port); file != NULL; file = file->socket_index_next) {
-    if (file != except && file->net_ns == except->net_ns && file->type == OPEN_SOCKET && file->udp_local_port == port) {
+    if (file != except && file->net_ns == except->net_ns && file->type == OPEN_SOCKET && file->udp_local_port == port &&
+        socket_overlap(file, except)) {
       return true;
     }
   }
@@ -84,10 +85,10 @@ int cell_fd_udp_bind(int fd, uint16_t port) {
   return 0;
 }
 
-int cell_fd_udp_connect(int fd, uint32_t ip, uint16_t port) {
+int cell_fd_udp_connect(int fd, net_ip_t ip, uint16_t port) {
   struct open_file *file = udp_socket_for_fd(cell_current_domain_internal(), fd);
   if (file == NULL || file->socket_proto != IPPROTO_UDP) { return -9; }
-  if (!netns_can_route(file->net_ns, ip)) { return -101; }
+  if (!socket_family(file, net_is_v6(ip)) || !netns_can_route(file->net_ns, ip)) { return -101; }
   if (file->udp_local_port == 0) {
     uint16_t local_port = udp_ephemeral_port(file);
     if (local_port == 0) { return -EADDRINUSE; }
@@ -113,17 +114,17 @@ int cell_fd_udp_disconnect(int fd) {
   return 0;
 }
 
-static int64_t udp_send_payload(struct open_file *file, uint32_t ip, uint16_t port, const void *buf, uint64_t len) {
+static int64_t udp_send_payload(struct open_file *file, net_ip_t ip, uint16_t port, const void *buf, uint64_t len) {
   if (file == NULL) { return -9; }
   if (buf == NULL && len != 0) { return -EFAULT; }
-  uint32_t effective_ip = ip;
+  net_ip_t effective_ip = ip;
   uint16_t effective_port = port;
   if (effective_ip == 0 && effective_port == 0 && file->udp_connected) {
     effective_ip = file->udp_remote_ip;
     effective_port = file->udp_remote_port;
   }
   if (effective_ip == 0 || (file->socket_proto == IPPROTO_UDP && effective_port == 0)) { return -EINVAL; }
-  if (!netns_can_route(file->net_ns, effective_ip)) { return -101; }
+  if (!socket_family(file, net_is_v6(effective_ip)) || !netns_can_route(file->net_ns, effective_ip)) { return -101; }
   if (file->socket_proto == IPPROTO_UDP && net_is_broadcast_addr(effective_ip) && !file->so_broadcast) {
     return -EACCES;
   }
@@ -156,7 +157,7 @@ static int64_t udp_send_payload(struct open_file *file, uint32_t ip, uint16_t po
   return (int64_t)len;
 }
 
-int64_t cell_fd_dgram_send_kernel(int fd, uint32_t ip, uint16_t port, const void *buf, uint64_t len) {
+int64_t cell_fd_dgram_send_kernel(int fd, net_ip_t ip, uint16_t port, const void *buf, uint64_t len) {
   struct open_file *file = cell_fd_file(fd);
   if (!file || file->type != OPEN_SOCKET) { return -9; }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL) { return unix_dgram_send(file, NULL, NULL, buf, len); }
@@ -171,13 +172,13 @@ int64_t cell_fd_dgram_send(int fd, uint64_t buf, uint64_t len) {
   return cell_fd_dgram_send_kernel(fd, 0, 0, tmp, len);
 }
 
-static bool socket_matches_udp(struct open_file *file, uint32_t src_ip, uint16_t src_port, uint16_t dst_port) {
+static bool socket_matches_udp(struct open_file *file, net_ip_t src_ip, uint16_t src_port, uint16_t dst_port) {
   return file != NULL && file->type == OPEN_SOCKET && file->socket_proto == IPPROTO_UDP &&
-         file->udp_local_port == dst_port &&
+         file->udp_local_port == dst_port && socket_destination(file, src_ip) &&
          (!file->udp_connected || (file->udp_remote_ip == src_ip && file->udp_remote_port == src_port));
 }
 
-bool cell_net_deliver_udp(struct net_namespace *ns, uint32_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
+bool cell_net_deliver_udp(struct net_namespace *ns, net_ip_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
                           const void *payload, size_t len) {
   for (struct open_file *file = *udp_port_bucket(dst_port); file != NULL; file = file->socket_index_next) {
     if (file->net_ns != ns || !socket_matches_udp(file, src_ip, src_port, dst_port)) { continue; }

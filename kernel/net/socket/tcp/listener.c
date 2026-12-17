@@ -66,7 +66,7 @@ int cell_socket_take_pending_tcp(struct domain *domain, struct open_file *listen
   return fd;
 }
 
-void tcp_queue_syn(struct open_file *listener, uint32_t src_ip, uint16_t src_port, uint32_t seq, uint16_t window,
+void tcp_queue_syn(struct open_file *listener, net_ip_t src_ip, uint16_t src_port, uint32_t seq, uint16_t window,
                    const void *options, size_t options_len) {
   if (listener->tcp_pending_count >= listener->tcp_listen_backlog) { return; }
   struct open_file *server = cell_alloc_open_file();
@@ -74,6 +74,8 @@ void tcp_queue_syn(struct open_file *listener, uint32_t src_ip, uint16_t src_por
   server->type = OPEN_SOCKET;
   socket_register(server, listener->socket_uid);
   server->bound_ip = listener->bound_ip;
+  server->inet6 = listener->inet6;
+  server->v6only = listener->v6only;
   server->net_ns = netns_retain(listener->net_ns);
   server->socket_proto = IPPROTO_TCP;
   server->so_rcvlowat = listener->so_rcvlowat;

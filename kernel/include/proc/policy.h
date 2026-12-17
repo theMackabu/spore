@@ -1,4 +1,5 @@
 #pragma once
+#include "net/address.h"
 
 #include <stddef.h>
 
@@ -26,7 +27,7 @@ bool cell_fs_exec_fd_allowed(const char *path, const struct vfs_node *node);
 bool cell_fs_restricted(void);
 bool cell_fs_path_allowed(const char *path, uint8_t rights);
 bool cell_syscall_allowed(uint64_t nr);
-bool cell_egress_allowed(uint8_t proto, uint32_t ip, uint16_t port);
+bool cell_egress_allowed(uint8_t proto, net_ip_t ip, uint16_t port);
 int cell_apply_policy(const char *manifest);
 bool cell_map_add_allowed(uint64_t start, uint64_t end, bool replace_existing);
 bool cell_map_resize_allowed(uint64_t old_start, uint64_t old_end, uint64_t new_start, uint64_t new_end,

@@ -32,7 +32,7 @@ void dgram_clear_rx(struct open_file *file) {
   file->dgram_rx_spare = NULL;
 }
 
-bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
+bool dgram_push_from(struct open_file *file, net_ip_t ip, uint8_t ttl, uint16_t port, const struct unix_name *name,
                      const void *data, size_t len) {
   if (file->dgram_rx_count >= CELL_DGRAM_RX_QUEUE_CAP) { return false; }
   if (len > CELL_DGRAM_RX_CAP) { len = CELL_DGRAM_RX_CAP; }
@@ -65,11 +65,11 @@ bool dgram_push_from(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t 
   return true;
 }
 
-bool dgram_push_rx(struct open_file *file, uint32_t ip, uint8_t ttl, uint16_t port, const void *data, size_t len) {
+bool dgram_push_rx(struct open_file *file, net_ip_t ip, uint8_t ttl, uint16_t port, const void *data, size_t len) {
   return dgram_push_from(file, ip, ttl, port, NULL, data, len);
 }
 
-static bool dgram_copy_source_to_domain(struct domain *domain, const struct open_file *file, uint32_t src_ip,
+static bool dgram_copy_source_to_domain(struct domain *domain, const struct open_file *file, net_ip_t src_ip,
                                         uint16_t src_port, uint64_t addr, uint64_t addrlen) {
   if (!addr) { return true; }
   struct user_address_space *as = cell_domain_as(domain);
@@ -81,13 +81,11 @@ static bool dgram_copy_source_to_domain(struct domain *domain, const struct open
     uint32_t empty = 0;
     return vmm_copy_to_user(as, addrlen, &empty, sizeof(empty));
   }
-  struct sockaddr_in_cell sa = {.sin_family = 2, .sin_port = net_bswap16(src_port), .sin_addr = src_ip};
+  if (file->socket_proto != ROUTE_PROTOCOL) return socket_copy_address(domain, file, src_ip, src_port, addr, addrlen);
   struct route_address nl = {.family = ROUTE_FAMILY};
-  bool route = file->socket_proto == ROUTE_PROTOCOL;
-  uint32_t actual = route ? sizeof(nl) : sizeof(sa);
-  if (size > actual) { size = actual; }
-  return vmm_copy_to_user(as, addr, route ? (const void *)&nl : (const void *)&sa, size) &&
-         vmm_copy_to_user(as, addrlen, &actual, sizeof(actual));
+  uint32_t actual = sizeof(nl);
+  if (size > actual) size = actual;
+  return vmm_copy_to_user(as, addr, &nl, size) && vmm_copy_to_user(as, addrlen, &actual, 4);
 }
 
 int64_t dgram_read(struct domain *domain, struct open_file *file, uint64_t len, uint64_t addr, uint64_t addrlen,

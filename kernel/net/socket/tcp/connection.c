@@ -122,18 +122,7 @@ int tcp_copy_peer_addr_to_domain(struct domain *domain, int accepted_fd, uint64_
   }
   struct open_file *file = cell_file_at(domain, accepted_fd);
   if (file->type != OPEN_SOCKET || file->socket_proto != IPPROTO_TCP) { return -ENOTCONN; }
-  uint32_t user_len = 0;
-  if (!vmm_copy_from_user(cell_domain_as(domain), &user_len, addrlen, sizeof(user_len))) { return -EFAULT; }
-  struct sockaddr_in_cell sa;
-  kmemset(&sa, 0, sizeof(sa));
-  sa.sin_family = 2;
-  sa.sin_port = net_bswap16(file->tcp_remote_port);
-  sa.sin_addr = file->tcp_remote_ip;
-  size_t copy_len = user_len < sizeof(sa) ? user_len : sizeof(sa);
-  if (copy_len != 0 && !vmm_copy_to_user(cell_domain_as(domain), addr, &sa, copy_len)) { return -EFAULT; }
-  uint32_t actual_len = sizeof(sa);
-  if (!vmm_copy_to_user(cell_domain_as(domain), addrlen, &actual_len, sizeof(actual_len))) { return -EFAULT; }
-  return 0;
+  return socket_copy_address(domain, file, file->tcp_remote_ip, file->tcp_remote_port, addr, addrlen) ? 0 : -EFAULT;
 }
 
 static struct open_file *tcp_socket_for_fd(struct domain *domain, int fd) {
@@ -153,7 +142,7 @@ uint32_t tcp_initial_seq(void) {
 static bool tcp_local_port_in_use(uint16_t port, const struct open_file *except) {
   for (struct open_file *file = *tcp_port_bucket(port); file != NULL; file = file->socket_index_next) {
     if (file != except && file->net_ns == except->net_ns && file->type == OPEN_SOCKET &&
-        file->socket_proto == IPPROTO_TCP && file->tcp_state != TCP_CLOSED && file->tcp_local_port == port) {
+        file->socket_proto == IPPROTO_TCP && socket_overlap(file, except) && file->tcp_local_port == port) {
       return true;
     }
   }
@@ -225,11 +214,12 @@ int cell_fd_tcp_accept(int fd, uint64_t addr, uint64_t addrlen, int flags, struc
   return cell_block_current_on_socket_accept(fd, addr, addrlen, flags, frame);
 }
 
-int cell_fd_tcp_connect(int fd, uint32_t ip, uint16_t port, struct trap_frame *frame) {
+int cell_fd_tcp_connect(int fd, net_ip_t ip, uint16_t port, struct trap_frame *frame) {
   struct domain *domain = cell_current_domain_internal();
   struct open_file *file = tcp_socket_for_fd(domain, fd);
   if (file == NULL) { return -9; }
   if (file->tcp_state == TCP_ESTABLISHED) { return 0; }
+  if (!socket_family(file, net_is_v6(ip))) return -101;
   if (!netns_can_route(file->net_ns, ip)) { return -101; }
   if (!cell_egress_allowed(IPPROTO_TCP, ip, port)) { return -EPERM; }
   if (file->tcp_state == TCP_CLOSED) {
@@ -319,24 +309,24 @@ bool cell_net_deliver_tcp_error(uint32_t remote_ip, uint16_t remote_port, uint16
   return false;
 }
 
-static bool socket_matches_tcp(struct open_file *file, uint32_t src_ip, uint16_t src_port, uint16_t dst_port) {
+static bool socket_matches_tcp(struct open_file *file, net_ip_t src_ip, uint16_t src_port, uint16_t dst_port) {
   return file != NULL && file->type == OPEN_SOCKET && file->socket_proto == IPPROTO_TCP &&
          file->tcp_local_port == dst_port && file->tcp_remote_ip == src_ip && file->tcp_remote_port == src_port;
 }
 
-static struct open_file *tcp_listener_for_port(struct net_namespace *ns, uint16_t port) {
+static struct open_file *tcp_listener_for_port(struct net_namespace *ns, uint16_t port, net_ip_t peer) {
   for (struct open_file *file = *tcp_port_bucket(port); file != NULL; file = file->socket_index_next) {
     if (file->net_ns == ns && file->type == OPEN_SOCKET && file->socket_proto == IPPROTO_TCP &&
-        file->tcp_state == TCP_LISTEN && file->tcp_local_port == port) {
+        file->tcp_state == TCP_LISTEN && file->tcp_local_port == port && socket_destination(file, peer)) {
       return file;
     }
   }
   return NULL;
 }
 
-static void tcp_deliver_syn_to_listener(struct net_namespace *ns, uint32_t src_ip, uint16_t src_port, uint16_t dst_port,
+static void tcp_deliver_syn_to_listener(struct net_namespace *ns, net_ip_t src_ip, uint16_t src_port, uint16_t dst_port,
                                         uint32_t seq, uint16_t window, const void *options, size_t options_len) {
-  struct open_file *listener = tcp_listener_for_port(ns, dst_port);
+  struct open_file *listener = tcp_listener_for_port(ns, dst_port, src_ip);
   if (listener == NULL) {
     (void)net_tcp_send_segment(ns, dst_port, src_ip, src_port, 0, seq + 1, 0, TCP_RST | TCP_ACK, NULL, 0);
     return;
@@ -351,7 +341,7 @@ static uint32_t tcp_segment_ack_delta(uint8_t flags, size_t len) {
   return delta;
 }
 
-static void tcp_send_reset_for_unmatched(struct net_namespace *ns, uint32_t src_ip, uint16_t src_port,
+static void tcp_send_reset_for_unmatched(struct net_namespace *ns, net_ip_t src_ip, uint16_t src_port,
                                          uint16_t dst_port, uint32_t seq, uint32_t ack, uint8_t flags, size_t len) {
   if ((flags & TCP_RST) != 0) { return; }
   if ((flags & TCP_ACK) != 0) {
@@ -422,7 +412,7 @@ static void tcp_deliver_to_file(struct open_file *file, uint32_t seq, uint32_t a
   cell_socket_wake_file(file);
 }
 
-void cell_net_deliver_tcp(struct net_namespace *ns, uint32_t src_ip, uint16_t src_port, uint16_t dst_port, uint32_t seq,
+void cell_net_deliver_tcp(struct net_namespace *ns, net_ip_t src_ip, uint16_t src_port, uint16_t dst_port, uint32_t seq,
                           uint32_t ack, uint16_t window, uint8_t flags, const void *options, size_t options_len,
                           const void *payload, size_t len) {
   for (struct open_file *file = *tcp_port_bucket(dst_port); file != NULL; file = file->socket_index_next) {

@@ -15,7 +15,7 @@ void tcp_apply_syn_options(struct open_file *file, uint16_t window, const void *
 void tcp_close_backlog(struct open_file *listener);
 void tcp_ready_pending(struct open_file *server);
 void tcp_discard_pending(struct open_file *server);
-void tcp_queue_syn(struct open_file *listener, uint32_t src_ip, uint16_t src_port, uint32_t seq, uint16_t window,
+void tcp_queue_syn(struct open_file *listener, net_ip_t src_ip, uint16_t src_port, uint32_t seq, uint16_t window,
                    const void *options, size_t options_len);
 void tcp_set_local_port(struct open_file *file, uint16_t port);
 uint32_t tcp_initial_seq(void);

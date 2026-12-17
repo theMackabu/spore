@@ -1,4 +1,5 @@
 #pragma once
+#include "net/address.h"
 
 #include "fs/notify.h"
 #include "fs/vfs.h"
@@ -86,7 +87,9 @@ struct open_file {
     struct {
       struct net_namespace *net_ns;
       struct open_file *proc_next, **proc_link;
-      uint32_t socket_uid, bound_ip;
+      uint32_t socket_uid;
+      net_ip_t bound_ip;
+      bool inet6, v6only;
       uint8_t socket_proto;
       uint8_t route_type, route_protocol;
       bool route_ext_ack;
@@ -133,7 +136,7 @@ struct open_file {
           struct open_file *unix_pending_head, *unix_pending_tail, *unix_pending_next;
         };
         struct {
-          uint32_t udp_remote_ip;
+          net_ip_t udp_remote_ip;
           uint16_t udp_local_port;
           uint16_t udp_remote_port;
           bool udp_connected;
@@ -147,7 +150,7 @@ struct open_file {
           uint32_t tcp_keepidle;
           uint32_t tcp_keepintvl;
           uint32_t tcp_keepcnt;
-          uint32_t tcp_remote_ip;
+          net_ip_t tcp_remote_ip;
           uint32_t tcp_seq;
           uint32_t tcp_ack;
           uint32_t tcp_remote_window;

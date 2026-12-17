@@ -138,9 +138,10 @@ bool cell_syscall_allowed(uint64_t nr) {
   return (domain->caps->syscall_allow[nr / 64] & (1ull << (nr % 64))) != 0;
 }
 
-bool cell_egress_allowed(uint8_t proto, uint32_t ip, uint16_t port) {
+bool cell_egress_allowed(uint8_t proto, net_ip_t ip, uint16_t port) {
   struct domain *domain = cell_current_domain_internal();
   if (domain == NULL || domain->caps == NULL || !domain->caps->restrict_egress) { return true; }
+  if (net_is_v6(ip)) return false;
   const struct egress_rule *rule = &domain->caps->egress;
   bool allowed = rule->protocol == proto && rule->port == port && (ip & rule->mask) == rule->address;
   if (!allowed) {

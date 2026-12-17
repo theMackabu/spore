@@ -1,4 +1,5 @@
 #pragma once
+#include "net/address.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -13,8 +14,8 @@ struct net_namespace {
   struct user_namespace *owner;
 };
 
-static inline bool netns_can_route(const struct net_namespace *ns, uint32_t ip) {
-  return !ns || (ns->lo_up && ns->lo_address && (ip & 0xffu) == 127u);
+static inline bool netns_can_route(const struct net_namespace *ns, net_ip_t ip) {
+  return !ns || (ns->lo_up && ns->lo_address && net_loopback(ip));
 }
 
 constexpr uint64_t CLONE_NEWNET = 0x40000000;

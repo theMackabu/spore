@@ -379,6 +379,53 @@ static int pidfds(void) {
   return ok;
 }
 
+static int inet6_loopback(void) {
+  struct sockaddr_in6 sa = {.sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT}, name = {0};
+  int udp = socket(AF_INET6, SOCK_DGRAM, 0), sender = socket(AF_INET6, SOCK_DGRAM, 0), one = 1;
+  socklen_t len = sizeof(sa);
+  char data[4];
+  int ok = udp >= 0 && sender >= 0 && !bind(udp, (void *)&sa, len) && !getsockname(udp, (void *)&sa, &len) &&
+           len == sizeof(sa) && sa.sin6_port && IN6_IS_ADDR_LOOPBACK(&sa.sin6_addr) &&
+           sendto(sender, "abc", 3, 0, (void *)&sa, len) == 3 &&
+           recvfrom(udp, data, 4, MSG_DONTWAIT, (void *)&name, &len) == 3 && !memcmp(data, "abc", 3) &&
+           len == sizeof(name) && IN6_IS_ADDR_LOOPBACK(&name.sin6_addr);
+  close(udp);
+  close(sender);
+  int listener = socket(AF_INET6, SOCK_STREAM, 0);
+  sa = (struct sockaddr_in6){.sin6_family = AF_INET6};
+  len = sizeof(sa);
+  ok = ok && listener >= 0 && !bind(listener, (void *)&sa, len) && !listen(listener, 4) &&
+       !getsockname(listener, (void *)&sa, &len) && sa.sin6_port;
+  for (int v6 = 1; ok && v6 >= 0; --v6) {
+    int client = socket(v6 ? AF_INET6 : AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in v4 = {
+      .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK), .sin_port = sa.sin6_port};
+    sa.sin6_addr = in6addr_loopback;
+    ok = client >= 0 && !connect(client, v6 ? (void *)&sa : (void *)&v4, v6 ? sizeof(sa) : sizeof(v4));
+    int peer = ok ? accept(listener, (void *)&name, &len) : -1;
+    int family = 0;
+    socklen_t size = sizeof(family);
+    ok = ok && peer >= 0 && len == sizeof(sa) && name.sin6_family == AF_INET6 &&
+         (v6 ? IN6_IS_ADDR_LOOPBACK(&name.sin6_addr) : IN6_IS_ADDR_V4MAPPED(&name.sin6_addr)) &&
+         !getsockopt(peer, SOL_SOCKET, SO_DOMAIN, &family, &size) && family == AF_INET6 &&
+         write(client, "hi", 2) == 2 && read(peer, data, 2) == 2 && !memcmp(data, "hi", 2);
+    close(client);
+    if (peer >= 0) close(peer);
+  }
+  close(listener);
+  int v6 = socket(AF_INET6, SOCK_DGRAM, 0), v4 = socket(AF_INET, SOCK_DGRAM, 0);
+  sa = (struct sockaddr_in6){.sin6_family = AF_INET6};
+  len = sizeof(sa);
+  ok = ok && !setsockopt(v6, IPPROTO_IPV6, IPV6_V6ONLY, &one, sizeof(one)) && !bind(v6, (void *)&sa, len) &&
+       !getsockname(v6, (void *)&sa, &len);
+  struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = sa.sin6_port};
+  ok = ok && !bind(v4, (void *)&local, sizeof(local));
+  printf("[spore] IPv6 loopback, dual stack and v6-only binds: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  close(v4);
+  close(v6);
+  return ok;
+}
+
 static int restrict_files(void) {
   const char *dir = "/tmp/inside", *good = "/tmp/inside/good", *bad = "/tmp/outside";
   if (mkdir(dir, 0700)) return 0;
@@ -566,6 +613,6 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return restrict_files() && user_faults() && data_maps() && software_events() && process_vectors() && pidfds() &&
-         kernel_log() && a && b && c && d;
+  return inet6_loopback() && restrict_files() && user_faults() && data_maps() && software_events() &&
+         process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }

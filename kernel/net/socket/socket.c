@@ -437,14 +437,21 @@ bool cell_fd_socket_set_timeout(int fd, bool receive, uint64_t ticks) {
   return true;
 }
 
-bool cell_fd_socket_local_addr(int fd, uint32_t *ip, uint16_t *port) {
+bool cell_fd_socket_local_addr(int fd, net_ip_t *ip, uint16_t *port) {
   struct domain *domain = cell_current_domain_internal();
   struct open_file *file = cell_file_at(domain, fd);
   if (file == NULL) { return false; }
   if (file->type != OPEN_SOCKET) { return false; }
   struct net_config cfg;
   net_get_config(&cfg);
-  if (ip != NULL) { *ip = file->net_ns ? (file->net_ns->lo_address ? 0x0100007fu : 0) : cfg.local_ip; }
+  if (ip) {
+    net_ip_t peer = file->socket_proto == IPPROTO_TCP ? file->tcp_remote_ip : file->udp_remote_ip;
+    *ip = file->bound_ip       ? file->bound_ip
+          : !peer              ? 0
+          : net_loopback(peer) ? peer
+          : net_is_v6(peer)    ? NET_LOCAL6
+                               : cfg.local_ip;
+  }
   if (port != NULL) {
     if (file->socket_proto == IPPROTO_TCP) {
       *port = file->tcp_local_port;
@@ -455,7 +462,7 @@ bool cell_fd_socket_local_addr(int fd, uint32_t *ip, uint16_t *port) {
   return true;
 }
 
-bool cell_fd_socket_peer_addr(int fd, uint32_t *ip, uint16_t *port) {
+bool cell_fd_socket_peer_addr(int fd, net_ip_t *ip, uint16_t *port) {
   struct domain *domain = cell_current_domain_internal();
   struct open_file *file = cell_file_at(domain, fd);
   if (file == NULL) { return false; }
@@ -524,4 +531,22 @@ int64_t cell_fd_socket_recv(int fd, uint64_t buf, uint64_t len, uint32_t flags, 
 bool cell_fd_is_datagram(int fd) {
   int32_t type;
   return cell_fd_socket_info(fd, &type, NULL) && type == SOCK_DGRAM;
+}
+
+bool socket_copy_address(struct domain *domain, const struct open_file *file, net_ip_t ip, uint16_t port, uint64_t addr,
+                         uint64_t addrlen) {
+  struct user_address_space *as = cell_domain_as(domain);
+  uint32_t size;
+  if (!addrlen || !vmm_copy_from_user(as, &size, addrlen, 4)) return false;
+  struct {
+    uint16_t family, port;
+    uint32_t v4;
+    uint8_t v6[16];
+    uint32_t scope;
+  } sa = {.family = file->inet6 ? 10 : 2, .port = __builtin_bswap16(port)};
+  if (file->inet6) net_to_v6(ip, sa.v6);
+  else sa.v4 = ip;
+  uint32_t actual = file->inet6 ? 28 : 16;
+  if (size > actual) size = actual;
+  return (!size || vmm_copy_to_user(as, addr, &sa, size)) && vmm_copy_to_user(as, addrlen, &actual, 4);
 }

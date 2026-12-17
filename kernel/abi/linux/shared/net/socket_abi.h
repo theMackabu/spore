@@ -19,6 +19,7 @@ enum {
 enum {
   AF_UNIX = 1,
   AF_INET = 2,
+  AF_INET6 = 10,
   IPPROTO_TCP = 6,
   IPPROTO_UDP = 17,
   IPPROTO_ICMP = 1,
@@ -33,4 +34,3 @@ struct sockaddr_in64 {
 };
 
 int64_t linux_send_datagram(int fd, const void *buf, size_t len, uint64_t addr, uint64_t addrlen);
-bool linux_copy_sockaddr_in(uint64_t addr, uint64_t len, struct sockaddr_in64 *out);

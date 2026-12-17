@@ -383,14 +383,14 @@ uint64_t cell_uptime_ticks(void) {
   return 1;
 }
 
-bool cell_egress_allowed(uint8_t proto, uint32_t ip, uint16_t port) {
+bool cell_egress_allowed(uint8_t proto, net_ip_t ip, uint16_t port) {
   (void)proto;
   (void)ip;
   (void)port;
   return true;
 }
 
-bool cell_net_deliver_udp(struct net_namespace *, uint32_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
+bool cell_net_deliver_udp(struct net_namespace *, net_ip_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
                           const void *payload, size_t len) {
   (void)ttl;
   (void)src_ip;
@@ -419,7 +419,7 @@ bool cell_net_deliver_tcp_error(uint32_t remote_ip, uint16_t remote_port, uint16
   return true;
 }
 
-void cell_net_deliver_tcp(struct net_namespace *, uint32_t src_ip, uint16_t src_port, uint16_t dst_port, uint32_t seq,
+void cell_net_deliver_tcp(struct net_namespace *, net_ip_t src_ip, uint16_t src_port, uint16_t dst_port, uint32_t seq,
                           uint32_t ack, uint16_t window, uint8_t flags, const void *options, size_t options_len,
                           const void *payload, size_t len) {
   (void)src_ip;

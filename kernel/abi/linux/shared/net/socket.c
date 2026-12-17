@@ -37,9 +37,43 @@ struct sockaddr_un64 {
   char sun_path[108];
 };
 
-bool linux_copy_sockaddr_in(uint64_t addr, uint64_t len, struct sockaddr_in64 *out) {
-  if (addr == 0 || len < sizeof(*out) || !syscall_user_readable(addr, sizeof(*out))) { return false; }
-  return vmm_copy_from_user(syscall_active_as(), out, addr, sizeof(*out)) && out->sin_family == AF_INET;
+struct inet_address {
+  net_ip_t ip;
+  uint16_t port;
+};
+
+static int read_inet(struct open_file *file, uint64_t addr, uint64_t len, bool bind, struct inet_address *out) {
+  if (!file || file->type != OPEN_SOCKET) return -EBADF;
+  if (file->socket_proto != IPPROTO_TCP && file->socket_proto != IPPROTO_UDP && file->socket_proto != IPPROTO_ICMP)
+    return -EINVAL;
+  struct {
+    uint16_t family, port;
+    uint32_t word;
+    uint8_t address[16];
+    uint32_t scope;
+  } sa = {0};
+  unsigned bytes = len > sizeof(sa) ? sizeof(sa) : len;
+  if (bytes < 16) return -EINVAL;
+  if (!syscall_user_readable(addr, bytes) || !vmm_copy_from_user(syscall_active_as(), &sa, addr, bytes)) return -EFAULT;
+  out->port = __builtin_bswap16(sa.port);
+  if (sa.family == AF_INET6) {
+    if (!file->inet6 || bytes < 24) return -EINVAL;
+    out->ip = net_from_v6(sa.address);
+    if (!out->ip && !bind) out->ip = NET_LOOP6;
+    if (!net_is_v6(out->ip) && out->ip && file->v6only) return bind ? -EINVAL : -101;
+    if (bind && net_is_v6(out->ip) && out->ip != NET_LOOP6 && out->ip != NET_LOCAL6) return -99;
+  } else if (sa.family == AF_INET) {
+    if (file->inet6 && (bind || file->v6only)) return -EAFNOSUPPORT;
+    out->ip = sa.word;
+  } else return -EAFNOSUPPORT;
+  return 0;
+}
+
+static int finish_socket_fd(int fd, uint64_t type);
+static int inet_socket(uint64_t domain, uint64_t type, uint8_t protocol) {
+  int fd = cell_fd_socket_create(protocol);
+  if (fd >= 0) cell_fd_file(fd)->inet6 = domain == AF_INET6;
+  return finish_socket_fd(fd, type);
 }
 
 static bool copy_sockaddr_family(uint64_t addr, uint64_t len, uint16_t *family) {
@@ -94,16 +128,16 @@ int64_t sys_socket(uint64_t domain, uint64_t type, uint64_t protocol) {
     if (base_type != SOCK_STREAM || protocol != 0) { return -(int64_t)EPROTONOSUPPORT; }
     return finish_socket_fd(cell_fd_socket_unix(), type);
   }
-  if (domain != AF_INET) { return -(int64_t)EAFNOSUPPORT; }
+  if (domain != AF_INET && domain != AF_INET6) { return -(int64_t)EAFNOSUPPORT; }
   if (base_type == SOCK_STREAM) {
     if (protocol == 0) { protocol = IPPROTO_TCP; }
     if (protocol != IPPROTO_TCP) { return -(int64_t)EPROTONOSUPPORT; }
-    return finish_socket_fd(cell_fd_socket_create((uint8_t)protocol), type);
+    return inet_socket(domain, type, protocol);
   }
   if (base_type != SOCK_DGRAM) { return -(int64_t)EPROTONOSUPPORT; }
   if (protocol == 0) { protocol = IPPROTO_UDP; }
-  if (protocol != IPPROTO_UDP && protocol != IPPROTO_ICMP) { return -(int64_t)EPROTONOSUPPORT; }
-  return finish_socket_fd(cell_fd_socket_create((uint8_t)protocol), type);
+  if (protocol != IPPROTO_UDP && (protocol != IPPROTO_ICMP || domain == AF_INET6)) { return -(int64_t)EPROTONOSUPPORT; }
+  return inet_socket(domain, type, protocol);
 }
 
 int64_t sys_socketpair(uint64_t domain, uint64_t type, uint64_t protocol, uint64_t sv) {
@@ -147,15 +181,18 @@ int64_t sys_bind(uint64_t fd, uint64_t addr, uint64_t len) {
     if (!rc) { file->unix_local = name; }
     return rc;
   }
-  struct sockaddr_in64 sa;
-  if (!linux_copy_sockaddr_in(addr, len, &sa)) { return -(int64_t)EINVAL; }
-  if (file && file->type == OPEN_SOCKET && file->net_ns && sa.sin_addr &&
-      (!file->net_ns->lo_address || !net_is_loopback_addr(sa.sin_addr))) {
+  struct inet_address sa;
+  int error = read_inet(file, addr, len, true, &sa);
+  if (error) return error;
+  if (file && file->type == OPEN_SOCKET && file->net_ns && sa.ip &&
+      (!file->net_ns->lo_address || !net_is_loopback_addr(sa.ip))) {
     return -99;
   }
-  int rc = cell_fd_tcp_bind((int)fd, __builtin_bswap16(sa.sin_port));
-  if (rc == -EBADF) { rc = cell_fd_udp_bind((int)fd, __builtin_bswap16(sa.sin_port)); }
-  if (!rc && file) { file->bound_ip = sa.sin_addr; }
+  net_ip_t previous = file->bound_ip;
+  file->bound_ip = sa.ip;
+  int rc = cell_fd_tcp_bind((int)fd, sa.port);
+  if (rc == -EBADF) { rc = cell_fd_udp_bind((int)fd, sa.port); }
+  if (rc) file->bound_ip = previous;
   return rc < 0 ? (int64_t)rc : 0;
 }
 
@@ -193,13 +230,14 @@ int64_t sys_connect(struct trap_frame *frame, uint64_t fd, uint64_t addr, uint64
     }
     return rc ? rc : cell_fd_unix_connect((int)fd, path, NULL);
   }
-  struct sockaddr_in64 sa;
-  if (!linux_copy_sockaddr_in(addr, len, &sa)) { return -(int64_t)EINVAL; }
-  int rc = cell_fd_tcp_connect((int)fd, sa.sin_addr, __builtin_bswap16(sa.sin_port), frame);
+  struct inet_address sa;
+  int error = read_inet(cell_fd_file(fd), addr, len, false, &sa);
+  if (error) return error;
+  int rc = cell_fd_tcp_connect((int)fd, sa.ip, sa.port, frame);
   if (rc == CELL_SWITCHED) { return CELL_SWITCHED; }
   if (rc != -9) { return (int64_t)rc; }
-  if (!cell_egress_allowed(IPPROTO_UDP, sa.sin_addr, __builtin_bswap16(sa.sin_port))) { return -(int64_t)EPERM; }
-  return cell_fd_udp_connect((int)fd, sa.sin_addr, __builtin_bswap16(sa.sin_port));
+  if (!cell_egress_allowed(IPPROTO_UDP, sa.ip, sa.port)) { return -(int64_t)EPERM; }
+  return cell_fd_udp_connect((int)fd, sa.ip, sa.port);
 }
 
 int64_t sys_listen(uint64_t fd, uint64_t backlog) {
@@ -232,7 +270,7 @@ int64_t linux_send_datagram(int fd, const void *buf, size_t len, uint64_t addr, 
     if (!syscall_node_access_allowed(&dest, 2)) { return -13; }
     return unix_dgram_send(file, &dest, NULL, buf, len);
   }
-  struct sockaddr_in64 sa = {0};
+  struct inet_address sa = {0};
   if (addr && file->socket_proto == ROUTE_PROTOCOL) {
     struct route_address dest;
     if (addrlen < sizeof(dest) || !syscall_user_readable(addr, sizeof(dest)) ||
@@ -240,10 +278,11 @@ int64_t linux_send_datagram(int fd, const void *buf, size_t len, uint64_t addr, 
       return -EINVAL;
     }
     if (dest.family != ROUTE_FAMILY || dest.port || dest.groups) { return -95; }
-  } else if (addr && !linux_copy_sockaddr_in(addr, addrlen, &sa)) {
-    return -EINVAL;
+  } else if (addr) {
+    int rc = read_inet(file, addr, addrlen, false, &sa);
+    if (rc) return rc;
   }
-  return cell_fd_dgram_send_kernel(fd, sa.sin_addr, __builtin_bswap16(sa.sin_port), buf, len);
+  return cell_fd_dgram_send_kernel(fd, sa.ip, sa.port, buf, len);
 }
 
 int64_t sys_sendto(struct trap_frame *frame, uint64_t fd, uint64_t buf, uint64_t len, uint64_t flags, uint64_t addr,
@@ -297,22 +336,14 @@ int64_t sys_socket_name(uint64_t fd, uint64_t addr, uint64_t addrlen, bool peer)
              ? 0
              : -EFAULT;
   }
-  uint32_t len = sizeof(struct sockaddr_in64);
-  (void)vmm_copy_to_user(syscall_active_as(), addrlen, &len, sizeof(len));
-  if (!syscall_user_writable(addr, sizeof(struct sockaddr_in64))) { return -(int64_t)EFAULT; }
-  uint32_t ip = 0;
+  net_ip_t ip = 0;
   uint16_t port = 0;
   if (peer) {
     if (!cell_fd_socket_peer_addr((int)fd, &ip, &port)) { return -ENOTCONN; }
   } else if (!cell_fd_socket_local_addr((int)fd, &ip, &port)) {
     return -EBADF;
   }
-  struct sockaddr_in64 sa = {
-    .sin_family = AF_INET,
-    .sin_port = __builtin_bswap16(port),
-    .sin_addr = ip,
-  };
-  return vmm_copy_to_user(syscall_active_as(), addr, &sa, sizeof(sa)) ? 0 : -(int64_t)EFAULT;
+  return socket_copy_address(cell_current_domain_internal(), file, ip, port, addr, addrlen) ? 0 : -EFAULT;
 }
 
 int64_t sys_shutdown(uint64_t fd, uint64_t how) {

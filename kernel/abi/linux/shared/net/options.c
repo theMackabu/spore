@@ -102,7 +102,11 @@ int64_t sys_getsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
   if (optlen < sizeof(int32_t) || !syscall_user_writable(optval, sizeof(int32_t))) { return -(int64_t)EINVAL; }
 
   int32_t value = 0;
-  if (level == SOL_NETLINK && optname == NETLINK_EXT_ACK) {
+  if (level == 41 && optname == 26) {
+    struct open_file *file = cell_fd_file(fd);
+    if (!file || file->type != OPEN_SOCKET || !file->inet6) return -ENOPROTOOPT;
+    value = file->v6only;
+  } else if (level == SOL_NETLINK && optname == NETLINK_EXT_ACK) {
     const struct open_file *file = cell_fd_file(fd);
     if (!file) { return -EBADF; }
     if (file->type != OPEN_SOCKET || file->socket_proto != ROUTE_PROTOCOL) { return -ENOPROTOOPT; }
@@ -141,6 +145,7 @@ int64_t sys_getsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
       if (!cell_fd_socket_info((int)fd, NULL, &proto)) { return -(int64_t)EBADF; }
       struct open_file *file = cell_fd_file((int)fd);
       value = file && file->type == OPEN_SOCKET && file->socket_proto == ROUTE_PROTOCOL ? ROUTE_FAMILY
+              : file && file->type == OPEN_SOCKET && file->inet6                        ? AF_INET6
               : proto == 0                                                              ? AF_UNIX
                                                                                         : AF_INET;
       break;
@@ -219,6 +224,16 @@ int64_t sys_setsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
   int32_t proto = 0;
   if (!cell_fd_socket_info((int)fd, &type, &proto)) { return -(int64_t)EBADF; }
 
+  if (level == 41 && optname == 26) {
+    struct open_file *file = cell_fd_file(fd);
+    if (!file || file->type != OPEN_SOCKET || !file->inet6) return -ENOPROTOOPT;
+    int32_t value;
+    int rc = socket_option_int(optval, optlen, &value);
+    if (rc) return rc;
+    if (file->socket_proto == IPPROTO_TCP ? file->tcp_local_port : file->udp_local_port) return -EINVAL;
+    file->v6only = value != 0;
+    return 0;
+  }
   if (level == SOL_NETLINK && optname == NETLINK_EXT_ACK) {
     struct open_file *file = cell_fd_file(fd);
     if (!file || file->type != OPEN_SOCKET || file->socket_proto != ROUTE_PROTOCOL) { return -ENOPROTOOPT; }

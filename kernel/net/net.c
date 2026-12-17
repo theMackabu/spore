@@ -103,16 +103,16 @@ static bool is_loopback(uint32_t ip) {
   return (ip & 0xffu) == 127u;
 }
 
-bool net_is_loopback_addr(uint32_t ip) {
-  return is_loopback(ip);
+bool net_is_loopback_addr(net_ip_t ip) {
+  return net_loopback(ip);
 }
 
 static bool is_broadcast(uint32_t ip) {
   return ip == 0xffffffffu || (netmask != 0 && ip == (local_ip | ~netmask));
 }
 
-bool net_is_broadcast_addr(uint32_t ip) {
-  return is_broadcast(ip);
+bool net_is_broadcast_addr(net_ip_t ip) {
+  return !net_is_v6(ip) && is_broadcast(ip);
 }
 
 static bool is_multicast(uint32_t ip) {
@@ -327,23 +327,24 @@ static void account_loopback(struct net_namespace *ns, size_t bytes) {
   ns->lo_bytes += bytes;
 }
 
-bool net_udp_send(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, const void *payload,
+bool net_udp_send(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port, const void *payload,
                   size_t len) {
   return net_udp_send_tos(ns, src_port, dst_ip, dst_port, 0, payload, len);
 }
 
-bool net_udp_send_tos(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, uint8_t tos,
+bool net_udp_send_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port, uint8_t tos,
                       const void *payload, size_t len) {
   return net_udp_send_ttl_tos(ns, src_port, dst_ip, dst_port, 64, tos, payload, len);
 }
 
-bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, uint8_t ttl,
+bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port, uint8_t ttl,
                           uint8_t tos, const void *payload, size_t len) {
   if (!netns_can_route(ns, dst_ip)) { return false; }
-  if (is_loopback(dst_ip)) {
-    account_loopback(ns, 20 + UDP_HEADER_LEN + len);
+  if (net_loopback(dst_ip)) {
+    account_loopback(ns, (net_is_v6(dst_ip) ? 40 : 20) + UDP_HEADER_LEN + len);
     return cell_net_deliver_udp(ns, dst_ip, ttl, src_port, dst_port, payload, len);
   }
+  if (net_is_v6(dst_ip)) return false;
   if (!cell_egress_allowed(NET_IP_UDP, dst_ip, dst_port)) {
     kprintf("[kernel] net: tx denied proto=udp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
@@ -361,42 +362,43 @@ bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, uint32_t 
   return send_ipv4_frame(&frame, NET_IP_UDP, ttl, tos, dst_ip, UDP_HEADER_LEN + len);
 }
 
-bool net_tcp_send_segment(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port, uint32_t seq,
+bool net_tcp_send_segment(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port, uint32_t seq,
                           uint32_t ack, uint16_t window, uint8_t flags, const void *payload, size_t len) {
   return net_tcp_send_segment_options(ns, src_port, dst_ip, dst_port, seq, ack, window, flags, payload, len, NULL, 0);
 }
 
-bool net_tcp_send_segment_ttl_tos(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+bool net_tcp_send_segment_ttl_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port,
                                   uint8_t ttl, uint8_t tos, uint32_t seq, uint32_t ack, uint16_t window, uint8_t flags,
                                   const void *payload, size_t len) {
   return net_tcp_send_segment_options_ttl_tos(ns, src_port, dst_ip, dst_port, ttl, tos, seq, ack, window, flags,
                                               payload, len, NULL, 0);
 }
 
-bool net_tcp_send_segment_options(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+bool net_tcp_send_segment_options(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port,
                                   uint32_t seq, uint32_t ack, uint16_t window, uint8_t flags, const void *payload,
                                   size_t len, const void *options, size_t options_len) {
   return net_tcp_send_segment_options_tos(ns, src_port, dst_ip, dst_port, 0, seq, ack, window, flags, payload, len,
                                           options, options_len);
 }
 
-bool net_tcp_send_segment_options_tos(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+bool net_tcp_send_segment_options_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip, uint16_t dst_port,
                                       uint8_t tos, uint32_t seq, uint32_t ack, uint16_t window, uint8_t flags,
                                       const void *payload, size_t len, const void *options, size_t options_len) {
   return net_tcp_send_segment_options_ttl_tos(ns, src_port, dst_ip, dst_port, 64, tos, seq, ack, window, flags, payload,
                                               len, options, options_len);
 }
 
-bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src_port, uint32_t dst_ip,
+bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t dst_ip,
                                           uint16_t dst_port, uint8_t ttl, uint8_t tos, uint32_t seq, uint32_t ack,
                                           uint16_t window, uint8_t flags, const void *payload, size_t len,
                                           const void *options, size_t options_len) {
   if (!netns_can_route(ns, dst_ip)) { return false; }
-  if (is_loopback(dst_ip)) {
-    account_loopback(ns, 20 + 20 + options_len + len);
+  if (net_loopback(dst_ip)) {
+    account_loopback(ns, (net_is_v6(dst_ip) ? 40 : 20) + 20 + options_len + len);
     cell_net_deliver_tcp(ns, dst_ip, src_port, dst_port, seq, ack, window, flags, options, options_len, payload, len);
     return true;
   }
+  if (net_is_v6(dst_ip)) return false;
   if (!cell_egress_allowed(NET_IP_TCP, dst_ip, dst_port)) {
     kprintf("[kernel] net: tx denied proto=tcp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
