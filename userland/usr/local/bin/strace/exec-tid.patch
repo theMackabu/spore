@@ -1,0 +1,7 @@
+--- a/src/strace.c
++++ b/src/strace.c
+@@ -3394,2 +3394,2 @@
+-	if (os_release < KERNEL_VERSION(3, 0, 0))
+-		return NULL;
++	/* Spore reports its own release and always supplies the prior TID
++	   in PTRACE_EVENT_EXEC, including exec from a worker thread. */

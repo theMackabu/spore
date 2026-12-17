@@ -687,13 +687,6 @@
       ]
     },
     {
-      "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/strace-6.17-r0.apk",
-      "sha256": "b8c1d399ca0d4d3a81cc5e5365a278e91b371ca8826611850a09ff4815dc5399",
-      "files": [
-        "usr/bin/strace"
-      ]
-    },
-    {
       "url": "https://repo-default.voidlinux.org/current/aarch64/ltrace-0.7.3.20160924_2.aarch64-musl.xbps",
       "sha256": "b79c243760bffdf5346457913bc846775f72cdb4b6cac6d1327cb84ec7748a93",
       "files": [
@@ -763,7 +756,23 @@
       "share_tree": "usr/share/man"
     }
   ],
+  "sources": {
+    "strace": {
+      "url": "https://strace.io/files/6.17/strace-6.17.tar.xz",
+      "sha256": "0a7c7bedc7efc076f3242a0310af2ae63c292a36dd4236f079e88a93e98cb9c0"
+    }
+  },
   "sdks": {
+    "strace": [
+      {
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/elfutils-dev-0.194-r0.apk",
+        "sha256": "202e0ee25c9ff83a48eac98b690cbc5ceb95c6ddccf0cc7e87f64779e1e06ac4"
+      },
+      {
+        "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/libdw-0.194-r0.apk",
+        "sha256": "4a9dec2e65782a6c47384d1a761f77f02b503b27bcff36ff958776bd503808c9"
+      }
+    ],
     "apk": [
       {
         "url": "https://dl-cdn.alpinelinux.org/alpine/v3.23/main/aarch64/mbedtls-dev-3.6.8-r0.apk",

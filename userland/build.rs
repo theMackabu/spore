@@ -135,13 +135,15 @@ fn main() {
         false,
     );
     link(&guest.join(suite).join("exec_child"), &[child], &[], false);
-    for (port, name) in [("curl", "curl"), ("apk", "spm")] {
+    let sources = spore_packages::catalog().sources;
+    for (port, name) in [("curl", "curl"), ("apk", "spm"), ("strace", "strace")] {
         let src = Path::new("usr/local/bin").join(port);
         let dest = guest.join(&src);
-        run(Command::new(src.join("build.sh"))
-            .arg(root)
-            .arg(&dest)
-            .arg(&out)
-            .arg(dest.join(name)));
+        let mut build = Command::new(src.join("build.sh"));
+        build.arg(root).arg(&dest).arg(&out).arg(dest.join(name));
+        if let Some(archive) = sources.get(port) {
+            build.arg(archive.fetch(&root.join(".cache/packages")).unwrap());
+        }
+        run(&mut build);
     }
 }

@@ -9,6 +9,12 @@ The `share_tree` field selects a directory under `usr/share` to extract with its
 subdirectories intact. The image uses it for manual pages, time zones, locale catalogs
 and ltrace function prototypes.
 
+The strace build uses a pinned source archive and the elfutils SDK. Spore reports
+its own version through uname. The guest build uses the previous thread ID from
+a ptrace exec event even when the release number is below 3.0. This lets strace
+follow a worker thread that becomes the process leader during exec.
+[Build script](../../userland/usr/local/bin/strace/build.sh) · [Patch](../../userland/usr/local/bin/strace/exec-tid.patch)
+
 Some dependencies are build inputs only. Curl and trustd link against mbedTLS 4.
 The separate apk-tools build uses mbedTLS 3 and zlib. Alpine supplies wide-character
 ncurses and the xterm-256color description. The host unpacks Void's narrow ncurses

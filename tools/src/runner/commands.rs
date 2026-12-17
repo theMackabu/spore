@@ -23,6 +23,8 @@ pub(super) const COMMANDS: &[&str] = &[
     "strace -o /tmp/syscalls /bin/echo traced && grep -q 'writev(1,' /tmp/syscalls && grep -q 'exited with 0' /tmp/syscalls || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE__\n",
     "strace -c -o /tmp/summary /bin/echo traced && awk '$NF == \"total\" && $2 >= 0 && $2 < 10 { ok=1 } END { exit !ok }' /tmp/summary || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE_TIME__\n",
     "strace -f -o /tmp/follow /bin/sh -c '/bin/sh -c \"exit 7\"; test $? -eq 7' 2>/tmp/trace.err && test ! -s /tmp/trace.err && grep -q 'exited with 7' /tmp/follow && grep -q 'exited with 0' /tmp/follow || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE_FORK__\n",
+    "printf '%s\\n' '#include <pthread.h>' '#include <unistd.h>' 'static void *worker(void *unused) { execl(\"/bin/echo\", \"echo\", \"exec-ok\", (char *)0); return NULL; }' 'int main(void) { pthread_t t; if (pthread_create(&t, 0, worker, 0)) return 1; pthread_join(t, 0); return 2; }' > /tmp/thread-exec.c\n",
+    "cc /tmp/thread-exec.c -o /tmp/thread-exec && strace -f -o /tmp/thread-trace /tmp/thread-exec && grep -q 'execve(\"/bin/echo\"' /tmp/thread-trace || echo __SPORE\"\"_SHELL_CHECK_FAIL_STRACE_EXEC__\n",
     "ltrace -e strcmp -o /tmp/calls /bin/echo traced && grep -q 'strcmp(\"traced\"' /tmp/calls || echo __SPORE\"\"_SHELL_CHECK_FAIL_LTRACE__\n",
     "/bin/sh -c 'fastfetch || echo __SPORE\"\"_SHELL_CHECK_FAIL_FASTFETCH__'\n",
     "myc status\n",

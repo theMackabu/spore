@@ -26,6 +26,7 @@ pub struct Package {
 #[derive(Deserialize)]
 pub struct Catalog {
     pub packages: Vec<Package>,
+    pub sources: BTreeMap<String, Archive>,
     pub sdks: BTreeMap<String, Vec<Archive>>,
 }
 
