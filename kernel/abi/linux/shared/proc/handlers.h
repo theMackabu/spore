@@ -17,6 +17,7 @@ int64_t sys_sched_getparam(int tid, uint64_t param);
 int64_t sys_sched_getscheduler(int tid);
 int64_t sys_getrusage(int who, uint64_t usage_addr);
 int64_t sys_spore_procinfo(uint64_t addr, uint64_t bytes);
+int64_t sys_clone3(struct trap_frame *frame, uint64_t args, uint64_t size);
 int64_t sys_clone(struct trap_frame *frame, uint64_t flags, uint64_t newsp, uint64_t parent_tid, uint64_t tls,
                   uint64_t child_tid);
 int64_t sys_futex(struct trap_frame *frame, uint64_t uaddr, uint64_t op, uint64_t val, uint64_t timeout,

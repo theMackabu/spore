@@ -69,8 +69,9 @@ static bool futex_deadline(struct timespec64 ts, bool absolute, bool realtime, u
   return true;
 }
 
-int64_t sys_clone(struct trap_frame *f, uint64_t flags, uint64_t newsp, uint64_t parent_tid, uint64_t tls,
-                  uint64_t child_tid) {
+static int64_t do_clone(struct trap_frame *f, uint64_t flags, uint64_t newsp, uint64_t parent_tid, uint64_t tls,
+                        uint64_t child_tid, uint64_t pidfd_out) {
+  if ((flags & CLONE_PIDFD) && !syscall_user_writable(pidfd_out, sizeof(int))) { return -EFAULT; }
   if (app_mode && (!(flags & CLONE_THREAD) || !(flags & CLONE_VM) || (flags & CLONE_VFORK))) { return -1; }
   struct domain *d = cell_current_domain_internal();
   if (((flags & CLONE_THREAD) && ((flags & CLONE_NEWPID) || d->child_pid_ns != pidns_active(d))) ||
@@ -82,25 +83,65 @@ int64_t sys_clone(struct trap_frame *f, uint64_t flags, uint64_t newsp, uint64_t
   uint64_t exit_signal = flags & signal_mask;
   if (exit_signal && exit_signal != 17) { return -EINVAL; }
   if ((flags & CLONE_VFORK) != 0) {
-    const uint64_t allowed_vfork_flags =
-      CLONE_VM | CLONE_VFORK | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
+    const uint64_t allowed_vfork_flags = CLONE_PIDFD | CLONE_CLEAR_SIGHAND | CLONE_VM | CLONE_VFORK | CLONE_SETTLS |
+                                         CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID | CLONE_CHILD_SETTID;
     if ((flags & ~(allowed_vfork_flags | signal_mask)) != 0) { return -(int64_t)ENOSYS; }
-    return cell_vfork_current(f, newsp, flags, parent_tid, tls, child_tid);
+    return cell_vfork_current(f, newsp, flags, parent_tid, tls, child_tid, pidfd_out);
   }
   if ((flags & CLONE_VM) == 0) {
     if ((flags & CLONE_PARENT) && (d->id == 1 || pidns_init_process(d))) { return -EINVAL; }
-    if (flags & ~(signal_mask | CLONE_PARENT | CLONE_NEWPID | CLONE_NEWNET | CLONE_NEWIPC | CLONE_NEWNS |
-                  CLONE_NEWUSER | CLONE_NEWUTS | CLONE_PARENT_SETTID | CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID)) {
+    if (flags & ~(signal_mask | CLONE_PIDFD | CLONE_CLEAR_SIGHAND | CLONE_PARENT | CLONE_NEWPID | CLONE_NEWNET |
+                  CLONE_NEWIPC | CLONE_NEWNS | CLONE_NEWUSER | CLONE_NEWUTS | CLONE_PARENT_SETTID | CLONE_CHILD_SETTID |
+                  CLONE_CHILD_CLEARTID)) {
       return -ENOSYS;
     }
-    return cell_fork_current(f, flags, newsp, parent_tid, child_tid);
+    return cell_fork_current(f, flags, newsp, parent_tid, child_tid, pidfd_out);
   }
 
-  const uint64_t allowed_thread_flags = CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD |
+  const uint64_t allowed_thread_flags = CLONE_PIDFD | CLONE_VM | CLONE_FS | CLONE_FILES | CLONE_SIGHAND | CLONE_THREAD |
                                         CLONE_SYSVSEM | CLONE_SETTLS | CLONE_PARENT_SETTID | CLONE_CHILD_CLEARTID |
                                         CLONE_CHILD_SETTID | CLONE_DETACHED;
   if ((flags & ~(allowed_thread_flags | signal_mask)) != 0 || newsp == 0) { return -(int64_t)ENOSYS; }
-  return cell_clone_thread_current(f, flags, newsp, parent_tid, tls, child_tid);
+  return cell_clone_thread_current(f, flags, newsp, parent_tid, tls, child_tid, pidfd_out);
+}
+
+int64_t sys_clone(struct trap_frame *f, uint64_t flags, uint64_t newsp, uint64_t parent_tid, uint64_t tls,
+                  uint64_t child_tid) {
+  if ((flags & CLONE_PIDFD) && (flags & (CLONE_PARENT_SETTID | CLONE_DETACHED))) { return -EINVAL; }
+  return do_clone(f, flags, newsp, parent_tid, tls, child_tid, parent_tid);
+}
+
+int64_t sys_clone3(struct trap_frame *f, uint64_t addr, uint64_t size) {
+  struct {
+    uint64_t flags, pidfd, child_tid, parent_tid, exit_signal, stack, stack_size, tls;
+    uint64_t set_tid, set_tid_size, cgroup;
+  } args = {0};
+  if (size < 64) { return -EINVAL; }
+  if (size > 4096) { return -7; }
+  size_t known = size < sizeof(args) ? size : sizeof(args);
+  if (!syscall_user_readable(addr, size) || !vmm_copy_from_user(syscall_active_as(), &args, addr, known)) {
+    return -EFAULT;
+  }
+  for (uint64_t i = known; i < size; ++i) {
+    uint8_t byte;
+    if (!vmm_copy_from_user(syscall_active_as(), &byte, addr + i, 1)) { return -EFAULT; }
+    if (byte) { return -7; }
+  }
+  if ((args.flags & (CLONE_DETACHED | 255)) || args.exit_signal >= 65 ||
+      (args.exit_signal && (args.flags & (CLONE_THREAD | CLONE_PARENT))) ||
+      ((args.flags & CLONE_SIGHAND) && (!(args.flags & CLONE_VM) || (args.flags & CLONE_CLEAR_SIGHAND))) ||
+      ((args.flags & CLONE_THREAD) && !(args.flags & CLONE_SIGHAND)) ||
+      ((args.flags & CLONE_PIDFD) && (args.flags & CLONE_PARENT_SETTID) && args.pidfd == args.parent_tid) ||
+      (!args.stack != !args.stack_size) || args.stack >= USER_VA_LIMIT ||
+      args.stack_size > USER_VA_LIMIT - args.stack || args.set_tid_size > 32 || (!args.set_tid != !args.set_tid_size)) {
+    return -EINVAL;
+  }
+  if (args.set_tid_size || (args.flags & (1ull << 33))) { return -95; }
+  // CLONE_VM without a thread group or a vfork barrier needs an independent
+  // process with a shared mm. Do not silently turn it into a thread.
+  if ((args.flags & CLONE_VM) && !(args.flags & (CLONE_THREAD | CLONE_VFORK))) { return -95; }
+  return do_clone(f, args.flags | args.exit_signal, args.stack + args.stack_size, args.parent_tid, args.tls,
+                  args.child_tid, args.pidfd);
 }
 
 int64_t sys_futex(struct trap_frame *f, uint64_t uaddr, uint64_t op, uint64_t val, uint64_t timeout, uint64_t uaddr2,

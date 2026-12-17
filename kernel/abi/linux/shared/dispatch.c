@@ -227,7 +227,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_IO_URING_ENTER] = &&l_uring_enter,
     [SYS_IO_URING_REGISTER] = &&l_uring_register,
     [SYS_PIDFD_OPEN] = &&l_pidfd_open,
-    [SYS_CLONE3] = &&l_enosys,
+    [SYS_CLONE3] = &&l_clone3,
     [SYS_CLOSE_RANGE] = &&l_close_range,
     [SYS_FACCESSAT2] = &&l_faccessat2,
     [SYS_EPOLL_PWAIT2] = &&l_epoll_pwait2,
@@ -677,9 +677,8 @@ l_pidfd_send_signal:
   return sys_pidfd_send_signal((int)a0, (int)a1, a2, (unsigned)a3);
 l_waitid:
   return cell_waitid((int)a0, (int)a1, a2, (unsigned)a3, a4, f);
-l_enosys:
-  cell_note_unsupported_syscall(nr);
-  return -(int64_t)ENOSYS;
+l_clone3:
+  return sys_clone3(f, a0, a1);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

@@ -180,6 +180,32 @@ static int exec_unlinked_alias(void) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
 
+static int clone3_pidfd(void) {
+  int pidfd = -1, reported = 0;
+  struct {
+    uint64_t flags, pidfd, child_tid, parent_tid, exit_signal, stack, stack_size, tls, set_tid, set_tid_size, cgroup;
+    uint64_t extra;
+  } args = {.flags = 0x1000 | CLONE_PARENT_SETTID,
+            .pidfd = (uintptr_t)&pidfd,
+            .parent_tid = (uintptr_t)&reported,
+            .exit_signal = SIGCHLD,
+            .extra = 1};
+  if (syscall(SYS_clone3, &args, 63) != -1 || errno != EINVAL || syscall(SYS_clone3, &args, sizeof(args)) != -1 ||
+      errno != E2BIG) {
+    return 0;
+  }
+  args.extra = 0;
+  pid_t child = syscall(SYS_clone3, &args, sizeof(args));
+  if (!child) { _exit(pidfd == -1 && !reported ? 47 : 1); }
+  if (child < 0) { return 0; }
+  siginfo_t info;
+  int ok = reported == child && pidfd >= 0 && fcntl(pidfd, F_GETFD) == FD_CLOEXEC &&
+           !syscall(SYS_waitid, 3, pidfd, &info, WEXITED, NULL) && info.si_pid == child && info.si_status == 47;
+  if (!ok) { waitpid(child, NULL, 0); }
+  if (pidfd >= 0) { close(pidfd); }
+  return ok;
+}
+
 static int trace_child(void) {
   pid_t pid = fork();
   if (pid < 0) { return 0; }
@@ -238,8 +264,8 @@ int integration_exec_demo(void) {
   }
   int status = 0;
   pid_t got = waitpid(pid, &status, 0);
-  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && trace_child() &&
-           trace_creation(PTRACE_EVENT_FORK) && trace_creation(PTRACE_EVENT_VFORK);
+  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && clone3_pidfd() &&
+           trace_child() && trace_creation(PTRACE_EVENT_FORK) && trace_creation(PTRACE_EVENT_VFORK);
   printf("[spore] execve demo: child exit 42: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

@@ -22,11 +22,34 @@ enum {
   CLONE_CHILD_SETTID = 0x01000000,
 };
 
-static int trace_new_task(struct thread *child, struct trap_frame *frame, enum trace_creation event) {
+// Install a requested pidfd after copying the descriptor table, but
+// before either the child or a tracer can observe successful creation.
+static int publish_child(struct thread *child, struct trap_frame *frame, enum trace_creation event, uint64_t flags,
+                         uint64_t pidfd_out) {
+  int rc = 0;
+  int fd = -1;
+  if (flags & CLONE_CLEAR_SIGHAND) {
+    for (size_t i = 1; i < 65; ++i) {
+      struct signal_action *action = &child->domain->signal_actions[i];
+      if (action->handler != 1) { *action = (struct signal_action){0}; }
+    }
+  }
+  if (flags & CLONE_PIDFD) {
+    fd = cell_pidfd_open(pidns_self_view(child->tid), child->tid == child->domain->id ? 0 : 0200);
+    if (fd < 0) {
+      rc = fd;
+    } else if (!vmm_copy_to_user(cell_current_as(), pidfd_out, &fd, sizeof(fd))) {
+      rc = -EFAULT;
+    }
+  }
 #ifndef SPORE_NATIVE_PORT
-  if (!cell_current_thread_internal()->trace.parent) { return 0; }
-  int rc = trace_spawn(child, frame, event);
+  if (!rc && cell_current_thread_internal()->trace.parent) { rc = trace_spawn(child, frame, event); }
+#else
+  (void)frame;
+  (void)event;
+#endif
   if (rc < 0 && rc != CELL_SWITCHED) {
+    if (fd >= 0) { cell_fd_close(fd); }
     if (child->tid == child->domain->id) {
       cell_destroy_domain(child->domain);
     } else {
@@ -34,12 +57,6 @@ static int trace_new_task(struct thread *child, struct trap_frame *frame, enum t
     }
   }
   return rc;
-#else
-  (void)child;
-  (void)frame;
-  (void)event;
-  return 0;
-#endif
 }
 
 static void inherit_fork_context(struct thread *child, const struct thread *parent) {
@@ -54,8 +71,8 @@ static void inherit_fork_context(struct thread *child, const struct thread *pare
   trap_set_result(&child->tf, 0);
 }
 
-int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, uint64_t parent_tid,
-                      uint64_t child_tid) {
+int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, uint64_t parent_tid, uint64_t child_tid,
+                      uint64_t pidfd_out) {
   struct domain *parent = cell_current_domain_internal();
   if (parent == NULL || parent->mm == NULL) { return -ENOMEM; }
   struct thread *child_thread = cell_alloc_process();
@@ -112,14 +129,14 @@ int cell_fork_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, 
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child_domain->id));
   copy_cstr(child_domain->name, sizeof(child_domain->name), cell_current_name());
-  int traced = trace_new_task(child_thread, frame, (flags & 255) == 17 ? TRACE_FORK : TRACE_CLONE);
+  int traced = publish_child(child_thread, frame, (flags & 255) == 17 ? TRACE_FORK : TRACE_CLONE, flags, pidfd_out);
   if (traced) { return traced; }
   smp_notify();
   return pidns_self_view(child_domain->id);
 }
 
 int cell_vfork_current(struct trap_frame *frame, uint64_t newsp, uint64_t flags, uint64_t parent_tid, uint64_t tls,
-                       uint64_t child_tid) {
+                       uint64_t child_tid, uint64_t pidfd_out) {
   struct domain *parent = cell_current_domain_internal();
   if (parent == NULL || parent->mm == NULL) { return -ENOMEM; }
   struct thread *child_thread = cell_alloc_process();
@@ -172,7 +189,7 @@ int cell_vfork_current(struct trap_frame *frame, uint64_t newsp, uint64_t flags,
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(child->id));
   trap_set_result(frame, (uint64_t)pidns_self_view(child->id));
   copy_cstr(child->name, sizeof(child->name), cell_current_name());
-  int traced = trace_new_task(child_thread, frame, TRACE_VFORK);
+  int traced = publish_child(child_thread, frame, TRACE_VFORK, flags, pidfd_out);
   if (traced) { return traced; }
   cell_current_thread_internal()->running_cpu = -1;
   cell_current_thread_internal()->wait.reason = WAIT_VFORK;
@@ -184,7 +201,7 @@ int cell_vfork_current(struct trap_frame *frame, uint64_t newsp, uint64_t flags,
 }
 
 int cell_clone_thread_current(struct trap_frame *frame, uint64_t flags, uint64_t newsp, uint64_t parent_tid,
-                              uint64_t tls, uint64_t child_tid) {
+                              uint64_t tls, uint64_t child_tid, uint64_t pidfd_out) {
   struct domain *domain = cell_current_domain_internal();
   if (domain == NULL || cell_current_thread_internal() == NULL || newsp == 0) { return -22; }
   struct thread *thread = cell_alloc_thread(domain, false);
@@ -217,7 +234,7 @@ int cell_clone_thread_current(struct trap_frame *frame, uint64_t flags, uint64_t
     if (as != NULL) { (void)vmm_copy_to_user(as, child_tid, &tid, sizeof(tid)); }
   }
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)pidns_self_view(thread->tid));
-  int traced = trace_new_task(thread, frame, TRACE_CLONE);
+  int traced = publish_child(thread, frame, TRACE_CLONE, flags, pidfd_out);
   if (traced) { return traced; }
   smp_notify();
   return pidns_self_view(thread->tid);
