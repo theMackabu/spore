@@ -14,3 +14,16 @@ Spore-specific calls cover snapshots, policy, CPU budgets, shutdown and network 
 [Linux syscall numbers by CPU](../../kernel/abi/linux/syscalls.def) · [Spore call numbers](../../kernel/abi/linux/shared/numbers.h) · [Confinement](../processes/confinement.md)
 
 Linux applications can also submit batches through io_uring. [Ring operations and limits](io-uring.md)
+
+## Tracing a command
+
+On AArch64, a single-threaded child can use `PTRACE_TRACEME` to opt in to tracing
+by its direct parent. Spore checks credentials, dumpability and process policy.
+The parent uses `wait4` to observe stops and can inspect registers and memory while
+the child is stopped. Traced execs ignore set-user-ID and set-group-ID bits.
+
+The native AArch64 kernel also supports breakpoints and single steps for library
+tracing. Breakpoints use a private copy of each affected read-only executable page.
+Spore restores the original pages on detach and before sharing or cloning the address
+space. Attaching to an existing process, following forks or threads, changing register
+values and arbitrary memory writes are unsupported. [AArch64 tracing](../../kernel/abi/linux/aarch64/trace.c)

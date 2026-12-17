@@ -18,6 +18,18 @@ with password login locked. An administrator can enter it with `sudo su - NAME`.
 For additional packages inside the guest, `spm` is Spore's build of apk-tools. The static build includes upstream's package-authoring commands.
 It fetches URLs through curl and reads the configured Alpine repositories. [Package manager patches](../../userland/usr/local/bin/apk/build.sh) · [Repositories](../../userland/etc/apk/repositories)
 
+## Diagnostics
+
+Use `ldd /bin/bash` to list shared libraries, `getconf PAGESIZE` to check the page size,
+and `locale -a` to list available locales. The image includes the cross toolchain's
+Linux userspace headers under `/usr/include`. The default `/etc/localtime` points to
+`America/Los_Angeles`. Use `TZ=Asia/Tokyo date` to select another zone for one command.
+
+Run `ss -lnt` for TCP listeners, `ss -xl` for listening Unix sockets, `lsblk` for block
+devices and `dmesg` for kernel messages. On the native AArch64 guest, launch a command
+under `strace /bin/echo hello` or `ltrace -e strcmp /bin/echo hello` to inspect system
+or library calls. [Tracing limits](../kernel/abi.md#tracing-a-command)
+
 ## Nix
 
 Install Nix in the guest and start its store daemon. Mycelium starts it on subsequent boots.
