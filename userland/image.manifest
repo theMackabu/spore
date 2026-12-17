@@ -100,6 +100,7 @@ userland/bin/hostname.sh /bin/hostname
 userland/bin/dhcpc/dhcpc /bin/dhcpc
 userland/prebuilt/busybox /libexec/busybox
 symlink /libexec/busybox /bin/awk
+symlink /libexec/busybox /bin/dmesg
 symlink /libexec/busybox /bin/nslookup
 symlink /libexec/busybox /bin/gzip
 symlink /libexec/busybox /bin/gunzip
