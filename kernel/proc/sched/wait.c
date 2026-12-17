@@ -77,6 +77,9 @@ void cell_resume_wait(struct thread *thread) {
 }
 
 void cell_finish_wait(struct thread *thread, int64_t result) {
+  if (thread->wait.reason == WAIT_RECVMMSG && thread->wait.batch_done && result == -4) {
+    result = thread->wait.batch_done;
+  }
   if (cell_domain_as(thread->domain)->freebsd_abi) {
     freebsd_result(&thread->tf, result);
   } else {

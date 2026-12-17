@@ -104,3 +104,5 @@ int cell_socket_take_pending_tcp(struct domain *domain, struct open_file *listen
 int tcp_copy_peer_addr_to_domain(struct domain *domain, int accepted_fd, uint64_t addr, uint64_t addrlen);
 struct thread_wait;
 int64_t cell_resume_socket_io(struct open_file *file, struct domain *domain, const struct thread_wait *wait);
+int64_t socket_recvmsg_to_iov(struct domain *domain, struct open_file *file, uint64_t msg_addr, uint64_t iov,
+                              int32_t iovlen, uint64_t addr, uint64_t addrlen, uint32_t flags);

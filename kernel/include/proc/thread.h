@@ -34,6 +34,7 @@ enum wait_reason {
   WAIT_PIPE,
   WAIT_FIFO_OPEN,
   WAIT_EPOLL,
+  WAIT_RECVMMSG,
   WAIT_INOTIFY,
   WAIT_PTY,
   WAIT_FLOCK,
@@ -103,6 +104,10 @@ struct thread_wait {
           uint64_t lock_start, lock_end;
           uint8_t lock_type;
           bool ofd;
+        };
+        struct {
+          uint64_t batch_addr, batch_timeout, batch_until_us;
+          unsigned batch_count, batch_done, batch_flags;
         };
         uint8_t flock_mode;
         struct {

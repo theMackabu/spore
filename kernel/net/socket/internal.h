@@ -79,8 +79,6 @@ typedef int (*socket_copy_out)(void *destination, const uint8_t *src, size_t len
 int64_t dgram_read(struct domain *domain, struct open_file *file, uint64_t len, uint64_t addr, uint64_t addrlen,
                    uint32_t flags, socket_copy_out copy, void *destination);
 int64_t socket_sendmsg_tcp_from_domain(struct domain *domain, struct open_file *file, uint64_t msg_addr);
-int64_t socket_recvmsg_to_iov(struct domain *domain, struct open_file *file, uint64_t msg_addr, uint64_t iov,
-                              int32_t iovlen, uint64_t addr, uint64_t addrlen, uint32_t flags);
 bool tcp_send_would_block(const struct open_file *file);
 typedef int (*tcp_copy_payload)(void *source, uint8_t *dst, size_t len);
 int64_t tcp_write_stream(struct open_file *file, uint64_t len, tcp_copy_payload copy, void *source);

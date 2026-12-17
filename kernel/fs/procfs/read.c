@@ -109,6 +109,8 @@ static const char *wait_reason_text(enum wait_reason reason) {
     return "fifo-open";
   case WAIT_PIPE:
     return "pipe";
+  case WAIT_RECVMMSG:
+    return "recvmmsg";
   case WAIT_EPOLL:
     return "epoll";
   case WAIT_INOTIFY:

@@ -202,8 +202,39 @@ static int abstract_names(int type) {
   return ok;
 }
 
+static bool message_batch(void) {
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_DGRAM, 0, pair)) { return false; }
+  struct iovec iov[] = {{"ab", 2}, {"xyz", 3}};
+  struct mmsghdr msgs[2] = {0};
+  for (int i = 0; i < 2; ++i) {
+    msgs[i].msg_hdr.msg_iov = &iov[i];
+    msgs[i].msg_hdr.msg_iovlen = 1;
+  }
+  bool ok = sendmmsg(pair[0], msgs, 2, 0) == 2 && msgs[0].msg_len == 2 && msgs[1].msg_len == 3;
+  char data[6] = {0};
+  iov[0].iov_base = data;
+  iov[1].iov_base = data + 2;
+  struct timespec timeout = {.tv_sec = 2};
+  ok = ok && recvmmsg(pair[1], msgs, 2, MSG_WAITFORONE, &timeout) == 2 && !strcmp(data, "abxyz") &&
+       recvmmsg(pair[1], msgs, 2, MSG_DONTWAIT, NULL) == -1 && errno == EAGAIN;
+  pid_t child = fork();
+  if (!child) {
+    usleep(20000);
+    _exit(write(pair[0], "ok", 2) != 2);
+  }
+  int status;
+  ok = ok && child > 0 && recvmmsg(pair[1], msgs, 2, MSG_WAITFORONE, &timeout) == 1 && msgs[0].msg_len == 2 &&
+       !memcmp(data, "ok", 2);
+  if (child > 0) { ok &= waitpid(child, &status, 0) == child && !status; }
+  close(pair[0]);
+  close(pair[1]);
+  printf("[spore] batched socket messages: %s\n", ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 int integration_unix_suite(void) {
-  return abstract_names(SOCK_STREAM) && abstract_names(SOCK_DGRAM) && unix_sequenced_packets() &&
+  return message_batch() && abstract_names(SOCK_STREAM) && abstract_names(SOCK_DGRAM) && unix_sequenced_packets() &&
          unix_listener_names() && unix_peer_close_poll_regression() && unix_rights_regression() &&
          unix_rights_lifetime();
 }

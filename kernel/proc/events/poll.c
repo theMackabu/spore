@@ -1,5 +1,6 @@
 #include "proc/poll.h"
 #include "abi/linux/shared/layout.h"
+#include "abi/linux/shared/message.h"
 #include "fs/notify.h"
 #include "lib/kprintf.h"
 #include "net/net.h"
@@ -171,6 +172,11 @@ static void wake_poll_waiters(void) {
   cell_epoll_sample_terminals();
   size_t cursor = 0;
   struct thread *thread;
+  while ((thread = cell_next_waiter(WAIT_RECVMMSG, &cursor))) {
+    int result = linux_receive_batch(thread->domain, &thread->wait);
+    if (result != CELL_SWITCHED) { cell_finish_wait(thread, result); }
+  }
+  cursor = 0;
   while ((thread = cell_next_waiter(WAIT_POLL, &cursor))) {
     if (thread->wait.poll_kind == 3) {
       struct thread_wait *w = &thread->wait;

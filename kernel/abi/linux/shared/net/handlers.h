@@ -22,3 +22,5 @@ int64_t sys_getsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t o
 int64_t sys_setsockopt(uint64_t fd, uint64_t level, uint64_t optname, uint64_t optval, uint64_t optlen);
 int64_t sys_sendmsg(struct trap_frame *frame, uint64_t fd, uint64_t msg_addr, uint64_t flags);
 int64_t sys_recvmsg(struct trap_frame *frame, uint64_t fd, uint64_t msg_addr, uint64_t flags);
+int64_t sys_sendmmsg(struct trap_frame *frame, int fd, uint64_t vec, unsigned count, unsigned flags);
+int64_t sys_recvmmsg(struct trap_frame *frame, int fd, uint64_t vec, unsigned count, unsigned flags, uint64_t timeout);

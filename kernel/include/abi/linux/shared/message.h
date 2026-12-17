@@ -30,3 +30,6 @@ int linux_scatter_iov(void *cursor, const uint8_t *src, size_t len);
 int linux_recv_ip_control(struct domain *domain, uint64_t msg_addr, bool emit_ttl, int ttl_value, int32_t *flags);
 int linux_iov_from_snapshot(struct linux_iov_cursor *cursor, struct domain *domain, const struct iovec64 *iov,
                             unsigned count);
+
+struct thread_wait;
+int linux_receive_batch(struct domain *domain, struct thread_wait *wait);

@@ -240,6 +240,8 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_SENDFILE] = &&l_sendfile,
     [SYS_SPLICE] = &&l_splice,
     [SYS_TEE] = &&l_tee,
+    [SYS_SENDMMSG] = &&l_sendmmsg,
+    [SYS_RECVMMSG] = &&l_recvmmsg,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -691,6 +693,10 @@ l_splice:
   return sys_transfer(f, SPLICE, a0, a1, a2, a3, a4, a5);
 l_tee:
   return sys_transfer(f, TEE, a0, 0, a1, 0, a2, a3);
+l_sendmmsg:
+  return sys_sendmmsg(f, a0, a1, a2, a3);
+l_recvmmsg:
+  return sys_recvmmsg(f, a0, a1, a2, a3, a4);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;
