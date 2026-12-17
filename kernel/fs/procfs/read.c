@@ -323,14 +323,23 @@ struct proc_read {
   uint64_t buf, len, offset;
 };
 
-static int64_t read_cmdline(struct open_file *file, const struct proc_read *out) {
+static int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len);
+
+static int64_t read_exec_data(struct open_file *file, const struct proc_read *out) {
   const struct domain *target = cell_find_domain(file->node.proc.pid);
   if (target == NULL || target->zombie) { return 0; }
   const struct user_address_space *as = cell_domain_as_const(target);
-  if (as == NULL || out->offset >= as->arg_end - as->arg_start) { return 0; }
-  uint64_t src = as->arg_start + out->offset;
+  if (!as) { return 0; }
+  enum ramfs_device kind = file->node.device;
+  if (kind != RAMFS_DEV_PROC_PID_CMDLINE && !vfs_proc_may_inspect(target)) { return -13; }
+  if (kind == RAMFS_DEV_PROC_PID_AUXV) { return read_text_device(out, (const char *)as->auxv, as->auxv_size); }
+  bool env = kind == RAMFS_DEV_PROC_PID_ENVIRON;
+  uint64_t start = env ? as->env_start : as->arg_start;
+  uint64_t end = env ? as->env_end : as->arg_end;
+  if (out->offset >= end - start) { return 0; }
+  uint64_t src = start + out->offset;
   uint64_t len = out->len;
-  if (len > as->arg_end - src) { len = as->arg_end - src; }
+  if (len > end - src) { len = end - src; }
   size_t done = 0;
   uint8_t bytes[512];
   while (done < len) {
@@ -604,8 +613,10 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_pid_device(file, &out, proc_pid_proc_stat_text);
   case RAMFS_DEV_PROC_PID_STATUS:
     return read_generated_pid_device(file, &out, proc_pid_status_text);
+  case RAMFS_DEV_PROC_PID_ENVIRON:
+  case RAMFS_DEV_PROC_PID_AUXV:
   case RAMFS_DEV_PROC_PID_CMDLINE:
-    return read_cmdline(file, &out);
+    return read_exec_data(file, &out);
   case RAMFS_DEV_PROC_PID_STATM:
     return read_generated_pid_device(file, &out, proc_pid_statm_text);
   case RAMFS_DEV_PROC_PID_COMM:

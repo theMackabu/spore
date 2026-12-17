@@ -186,6 +186,11 @@ bool build_initial_stack_args(struct user_address_space *as, const struct loaded
 
   as->arg_start = arg_start;
   as->arg_end = arg_end;
+  as->env_start = execfn + path_len;
+  as->env_end = USER_STACK_TOP;
+  static_assert(sizeof(aux) <= sizeof(as->auxv) && sizeof(bsd_aux) <= sizeof(as->auxv));
+  as->auxv_size = aux_size;
+  kmemcpy(as->auxv, as->freebsd_abi ? bsd_aux : aux, aux_size);
   *stack_pointer = sp;
   ok = true;
 out:

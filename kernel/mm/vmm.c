@@ -183,6 +183,7 @@ bool vmm_user_init(struct user_address_space *as, uint64_t hhdm_offset) {
   as->peak_resident_pages = 0;
   as->arg_start = 0;
   as->arg_end = 0;
+  as->env_start = as->env_end = as->auxv_size = 0;
   as->brk_base = 0;
   as->brk_current = 0;
   as->mmap_base = USER_MMAP_BASE;
@@ -343,6 +344,10 @@ bool vmm_clone(struct user_address_space *dst, struct user_address_space *src, e
   dst->freebsd_abi = src->freebsd_abi;
   dst->arg_start = src->arg_start;
   dst->arg_end = src->arg_end;
+  dst->env_start = src->env_start;
+  dst->env_end = src->env_end;
+  dst->auxv_size = src->auxv_size;
+  kmemcpy(dst->auxv, src->auxv, src->auxv_size);
   dst->brk_base = src->brk_base;
   dst->brk_current = src->brk_current;
   dst->mmap_base = src->mmap_base;

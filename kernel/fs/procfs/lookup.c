@@ -16,6 +16,8 @@ static const struct proc_entry {
 } entries[] = {
   {"stat", RAMFS_DEV_PROC_PID_STAT, VFS_DT_REG},
   {"status", RAMFS_DEV_PROC_PID_STATUS, VFS_DT_REG},
+  {"environ", RAMFS_DEV_PROC_PID_ENVIRON, VFS_DT_REG},
+  {"auxv", RAMFS_DEV_PROC_PID_AUXV, VFS_DT_REG},
   {"cmdline", RAMFS_DEV_PROC_PID_CMDLINE, VFS_DT_REG},
   {"statm", RAMFS_DEV_PROC_PID_STATM, VFS_DT_REG},
   {"comm", RAMFS_DEV_PROC_PID_COMM, VFS_DT_REG},
