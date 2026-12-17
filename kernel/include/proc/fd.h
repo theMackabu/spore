@@ -3,6 +3,7 @@
 #include "fs/notify.h"
 #include "fs/vfs.h"
 #include "io_uring/ring.h"
+#include "net/route.h"
 #include "proc/limits.h"
 
 #include <stdbool.h>
@@ -68,7 +69,8 @@ struct open_file {
       struct open_file *proc_next, **proc_link;
       uint32_t socket_uid, bound_ip;
       uint8_t socket_proto;
-      uint8_t route_type;
+      uint8_t route_type, route_protocol;
+      struct diag_dump diag;
       uint32_t route_pid;
       uint64_t unix_dgram_id, unix_dgram_peer;
       struct open_file *family_next;

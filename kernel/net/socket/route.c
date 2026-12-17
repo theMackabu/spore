@@ -2,9 +2,12 @@
 #include "internal.h"
 #include "lib/mem.h"
 #include "net/net.h"
+#include "net/unix.h"
 #include "proc/capabilities.h"
 #include "proc/domain.h"
 #include "proc/pid_namespace.h"
+#include "proc/pipe.h"
+#include "proc/user_namespace.h"
 
 struct nl_header {
   uint32_t len;
@@ -29,9 +32,11 @@ enum { NL_ERROR = 2, NEWLINK = 16, NEWADDR = 20, ADDRESS = 1, LOCAL = 2 };
 static struct open_file *bound;
 static uint32_t next_port = UINT32_MAX;
 
-static bool bound_port(const struct net_namespace *ns, uint32_t port) {
+static bool bound_port(const struct open_file *file, uint32_t port) {
   for (struct open_file *it = bound; it; it = it->family_next) {
-    if (it->net_ns == ns && it->route_pid == port) { return true; }
+    if (it->net_ns == file->net_ns && it->route_protocol == file->route_protocol && it->route_pid == port) {
+      return true;
+    }
   }
   return false;
 }
@@ -41,10 +46,10 @@ int route_bind(struct open_file *file, struct route_address address) {
   if (file->route_pid) { return !address.port || address.port == file->route_pid ? 0 : -22; }
   uint32_t port = address.port;
   if (port) {
-    if (bound_port(file->net_ns, port)) { return -98; }
+    if (bound_port(file, port)) { return -98; }
   } else {
     port = pidns_self_view(cell_current_pid());
-    while (!port || bound_port(file->net_ns, port)) {
+    while (!port || bound_port(file, port)) {
       port = next_port--;
     }
   }
@@ -118,7 +123,7 @@ struct route_msg {
 };
 
 struct dump {
-  uint8_t data[512];
+  uint8_t data[CELL_DGRAM_RX_CAP];
   size_t used;
   struct nl_header request;
   uint32_t port;
@@ -183,7 +188,7 @@ static void dump_route(struct dump *d, const struct net_config *cfg, bool gatewa
 }
 
 static int route_dump(struct open_file *file, struct nl_header h, uint8_t family) {
-  // At most two 68-byte links, two addresses or two routes, followed by NLMSG_DONE.
+  // At most two links, two addresses or two routes, followed by NLMSG_DONE.
   struct dump d = {.request = h, .port = file->route_pid};
   const struct net_namespace *ns = file->net_ns;
   struct net_config cfg;
@@ -206,6 +211,132 @@ static int route_dump(struct open_file *file, struct nl_header h, uint8_t family
   return dgram_push_rx(file, 0, 0, 0, d.data, d.used) ? 0 : -105;
 }
 
+enum {
+  SOCK_DIAG_BY_FAMILY = 20,
+  AF_UNIX = 1,
+  AF_INET = 2,
+  TCP_LISTEN_STATE = 10,
+  UNIX_DIAG_NAME = 0,
+  UNIX_DIAG_RQLEN = 4,
+  UNIX_DIAG_UID = 7
+};
+
+struct inet_diag_msg {
+  uint8_t family, state, timer, retrans;
+  uint16_t sport, dport;
+  uint32_t src[4], dst[4], interface, cookie[2];
+  uint32_t expires, rx, tx, uid, inode;
+};
+static_assert(sizeof(struct inet_diag_msg) == 72);
+
+static void diag_inet(struct dump *d, const struct diag_dump *q, const struct open_file *f) {
+  if (f->type != OPEN_SOCKET || f->socket_proto != q->protocol ||
+      (q->protocol != NET_IP_TCP && q->protocol != NET_IP_UDP)) {
+    return;
+  }
+  bool tcp = q->protocol == NET_IP_TCP;
+  uint16_t port = tcp ? f->tcp_local_port : f->udp_local_port;
+  unsigned state = tcp ? tcp_linux_state(f) : (f->udp_connected ? 1 : 7);
+  if (!port || !(q->states & (1u << state)) || (tcp && state == 7)) { return; }
+  uint32_t peer = tcp ? f->tcp_remote_ip : f->udp_remote_ip;
+  uint32_t local = f->bound_ip;
+  if (!local && peer) {
+    struct net_config cfg;
+    net_get_config(&cfg);
+    local = net_is_loopback_addr(peer) ? peer : cfg.local_ip;
+  }
+  bool listening = state == TCP_LISTEN_STATE;
+  struct inet_diag_msg msg = {.family = AF_INET,
+                              .state = state,
+                              .sport = __builtin_bswap16(port),
+                              .dport = __builtin_bswap16(tcp ? f->tcp_remote_port : f->udp_remote_port),
+                              .src = {local},
+                              .dst = {peer},
+                              .cookie = {f->file_id, f->file_id >> 32},
+                              .rx = listening ? f->tcp_pending_count
+                                    : tcp     ? tcp_rx_available(f)
+                                              : f->dgram_rx_bytes,
+                              .tx = listening ? f->tcp_listen_backlog
+                                    : tcp     ? f->tcp_tx_bytes
+                                              : 0,
+                              .uid = userns_visible(cell_current_domain_internal()->user_ns, false, f->socket_uid),
+                              .inode = f->file_id};
+  message(d, SOCK_DIAG_BY_FAMILY, &msg, sizeof(msg));
+}
+
+static void diag_unix(struct dump *d, const struct diag_dump *q, const struct open_file *f) {
+  bool dgram = f->type == OPEN_SOCKET && f->socket_proto == UNIX_DGRAM_PROTOCOL;
+  if (!dgram && f->type == OPEN_SOCKET) { return; }
+  bool listening = f->type == OPEN_UNIX_LISTENER;
+  unsigned state = listening ? TCP_LISTEN_STATE : (!dgram && f->unix_connected) ? 1 : 7;
+  if (!(q->states & (1u << state))) { return; }
+  size_t start = d->used;
+  struct {
+    uint8_t family, type, state, pad;
+    uint32_t inode, cookie[2];
+  } msg = {AF_UNIX,    dgram ? 2 : cell_pipe_is_packet(f->unix_rx_pipe) ? 5 : 1,
+           state,      0,
+           f->file_id, {f->file_id, f->file_id >> 32}};
+  message(d, SOCK_DIAG_BY_FAMILY, &msg, sizeof(msg));
+  if ((q->show & 1) && f->path[0]) { attribute(d, start, UNIX_DIAG_NAME, f->path, kstrlen(f->path) + 1); }
+  if (q->show & 16) {
+    uint32_t queue[2] = {listening ? f->unix_pending_count
+                         : dgram   ? f->dgram_rx_bytes
+                                   : 0,
+                         listening ? f->unix_backlog : 0};
+    attribute(d, start, UNIX_DIAG_RQLEN, queue, sizeof(queue));
+  }
+  if (q->show & 64) {
+    uint32_t uid = userns_visible(cell_current_domain_internal()->user_ns, false, f->socket_uid);
+    attribute(d, start, UNIX_DIAG_UID, &uid, sizeof(uid));
+  }
+}
+
+// Socket registration is newest first. Retain a numeric cursor, never a
+// pointer into a socket list that may change between receive calls.
+int route_diag_next(struct open_file *file) {
+  struct diag_dump *q = &file->diag;
+  struct dump d = {.request.seq = q->seq, .port = file->route_pid};
+  uint64_t before = 0;
+  for (const struct open_file *f = socket_first(); f; f = f->proc_next) {
+    if (f->net_ns != file->net_ns || f->file_id >= q->before) { continue; }
+    if (sizeof(d.data) - d.used < FD_PATH_MAX + 96) {
+      before = f->file_id + 1;
+      break;
+    }
+    if (q->family == AF_UNIX) {
+      diag_unix(&d, q, f);
+    } else if (q->family == AF_INET) {
+      diag_inet(&d, q, f);
+    } else if (q->family == ROUTE_FAMILY && f->type == OPEN_SOCKET && f->socket_proto == ROUTE_PROTOCOL &&
+               (q->protocol == 255 || q->protocol == f->route_protocol)) {
+      struct {
+        uint8_t family, type, protocol, state;
+        uint32_t port, dst, group, inode, cookie[2];
+      } msg = {ROUTE_FAMILY,
+               f->route_type,
+               f->route_protocol,
+               7,
+               f->route_pid,
+               0,
+               0,
+               f->file_id,
+               {f->file_id, f->file_id >> 32}};
+      message(&d, SOCK_DIAG_BY_FAMILY, &msg, sizeof(msg));
+    }
+  }
+  if (!before) {
+    int32_t done = 0;
+    message(&d, NL_DONE, &done, sizeof(done));
+  }
+  if (!dgram_push_rx(file, 0, 0, 0, d.data, d.used)) {
+    q->before = 0;
+    return -105;
+  }
+  q->before = before;
+  return 0;
+}
+
 int64_t route_send(struct open_file *file, const void *data, size_t len) {
   struct nl_header h;
   if (len < sizeof(h)) { return -22; }
@@ -218,6 +349,18 @@ int64_t route_send(struct open_file *file, const void *data, size_t len) {
   struct net_namespace *ns = file->net_ns;
   const uint8_t *body = (const uint8_t *)data + sizeof(h);
   size_t size = len - sizeof(h);
+  if (file->route_protocol == NETLINK_SOCK_DIAG) {
+    if (h.type != SOCK_DIAG_BY_FAMILY || (h.flags & NL_DUMP) != NL_DUMP) { return -95; }
+    if (file->dgram_rx_count) { return -16; }
+    if (size < 8 || (body[0] == AF_UNIX && size < 24) || (body[0] == AF_INET && size < 56)) { return -22; }
+    file->diag = (struct diag_dump){.before = UINT64_MAX, .seq = h.seq, .family = body[0], .protocol = body[1]};
+    kmemcpy(&file->diag.states, body + 4, 4);
+    if (body[0] == AF_UNIX) { kmemcpy(&file->diag.show, body + 12, 4); }
+    int result = route_diag_next(file);
+    if (result) { return result; }
+    cell_socket_wake_file(file);
+    return len;
+  }
   if ((h.flags & NL_DUMP) == NL_DUMP && (h.type == GETLINK || h.type == GETADDR || h.type == GETROUTE)) {
     if (!size) { return -22; }
     int result = route_dump(file, h, body[0]);

@@ -113,6 +113,9 @@ int64_t dgram_read(struct domain *domain, struct open_file *file, uint64_t len, 
   if (!dgram_copy_source_to_domain(domain, file, packet->ip, packet->port, addr, addrlen)) { return -EFAULT; }
   if (!(flags & MSG_PEEK)) {
     dgram_drop_head(file);
+    if (file->socket_proto == ROUTE_PROTOCOL && file->diag.before && !file->dgram_rx_count && route_diag_next(file)) {
+      file->udp_error = 105;
+    }
     cell_epoll_file_changed(file);
   }
   return flags & MSG_TRUNC ? packet_len : (int64_t)bytes;

@@ -65,7 +65,42 @@ static size_t socket_line(char *buf, size_t cap, const struct open_file *f, enum
   return n;
 }
 
+static int64_t socket_totals(const struct proc_read *out, bool snmp) {
+  unsigned total = 0, tcp = 0, active = 0, established = 0, udp = 0;
+  for (const struct open_file *f = socket_first(); f; f = f->proc_next) {
+    if (f->net_ns != out->domain->net_ns) { continue; }
+    ++total;
+    if (f->type != OPEN_SOCKET) { continue; }
+    if (f->socket_proto == NET_IP_UDP && f->udp_local_port) { ++udp; }
+    if (f->socket_proto != NET_IP_TCP) { continue; }
+    ++tcp;
+    unsigned state = tcp_linux_state(f);
+    if (state != 7) { ++active; }
+    if (state == 1 || state == 8) { ++established; }
+  }
+  char text[256];
+  size_t n = 0;
+  if (snmp) {
+    proc_append_str(text, sizeof(text), &n, "Tcp: CurrEstab\nTcp: ");
+    proc_append_u64(text, sizeof(text), &n, established);
+  } else {
+    proc_append_str(text, sizeof(text), &n, "sockets: used ");
+    proc_append_u64(text, sizeof(text), &n, total);
+    proc_append_str(text, sizeof(text), &n, "\nTCP: inuse ");
+    proc_append_u64(text, sizeof(text), &n, active);
+    proc_append_str(text, sizeof(text), &n, " orphan 0 tw 0 alloc ");
+    proc_append_u64(text, sizeof(text), &n, tcp);
+    proc_append_str(text, sizeof(text), &n, "\nUDP: inuse ");
+    proc_append_u64(text, sizeof(text), &n, udp);
+  }
+  proc_append_char(text, sizeof(text), &n, '\n');
+  return read_text_device(out, text, n);
+}
+
 int64_t read_sockets(struct proc_read cursor, enum ramfs_device kind) {
+  if (kind == RAMFS_DEV_NET_SOCKSTAT || kind == RAMFS_DEV_NET_SNMP) {
+    return socket_totals(&cursor, kind == RAMFS_DEV_NET_SNMP);
+  }
   const char *header =
     kind == RAMFS_DEV_NET_UNIX
       ? "Num       RefCount Protocol Flags    Type St Inode Path\n"

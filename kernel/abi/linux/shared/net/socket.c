@@ -77,9 +77,15 @@ int64_t sys_socket(uint64_t domain, uint64_t type, uint64_t protocol) {
   uint64_t base_type = type & 0xf;
   if ((type & ~(uint64_t)(0xf | O_NONBLOCK | O_CLOEXEC)) != 0) { return -(int64_t)EINVAL; }
   if (domain == ROUTE_FAMILY) {
-    if ((base_type != 3 && base_type != SOCK_DGRAM) || protocol) { return -EPROTONOSUPPORT; }
+    if ((base_type != 3 && base_type != SOCK_DGRAM) || (protocol && protocol != NETLINK_SOCK_DIAG)) {
+      return -EPROTONOSUPPORT;
+    }
     int fd = cell_fd_socket_create(ROUTE_PROTOCOL);
-    if (fd >= 0) { cell_fd_file(fd)->route_type = base_type; }
+    if (fd >= 0) {
+      struct open_file *file = cell_fd_file(fd);
+      file->route_type = base_type;
+      file->route_protocol = protocol;
+    }
     return finish_socket_fd(fd, type);
   }
   if (domain == AF_UNIX) {

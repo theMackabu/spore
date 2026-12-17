@@ -3,7 +3,9 @@
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/inet_diag.h>
 #include <linux/rtnetlink.h>
+#include <linux/sock_diag.h>
 #include <linux/sockios.h>
 #include <poll.h>
 #include <signal.h>
@@ -210,6 +212,45 @@ static int dump(int fd, unsigned type) {
   }
 }
 
+static int tcp_diagnostics(uint64_t expected) {
+  int fd = socket(AF_NETLINK, SOCK_RAW, NETLINK_SOCK_DIAG);
+  if (fd < 0) { return 0; }
+  struct {
+    struct nlmsghdr header;
+    struct inet_diag_req_v2 request;
+  } req = {.header = {.nlmsg_len = sizeof(req),
+                      .nlmsg_type = SOCK_DIAG_BY_FAMILY,
+                      .nlmsg_flags = NLM_F_REQUEST | NLM_F_DUMP,
+                      .nlmsg_seq = 42},
+           .request = {.sdiag_family = AF_INET, .sdiag_protocol = IPPROTO_TCP, .idiag_states = 1u << 10}};
+  struct sockaddr_nl kernel = {.nl_family = AF_NETLINK};
+  int ok = sendto(fd, &req, sizeof(req), 0, (void *)&kernel, sizeof(kernel)) == sizeof(req);
+  int found = 0, done = 0;
+  while (ok && !done) {
+    uint32_t bytes[512];
+    ssize_t n = recv(fd, bytes, sizeof(bytes), MSG_DONTWAIT);
+    if (n <= 0) { break; }
+    for (struct nlmsghdr *h = (void *)bytes; NLMSG_OK(h, n); h = NLMSG_NEXT(h, n)) {
+      if (h->nlmsg_seq != 42) {
+        ok = 0;
+        break;
+      }
+      if (h->nlmsg_type == NLMSG_DONE) {
+        done = 1;
+        break;
+      }
+      if (h->nlmsg_type != SOCK_DIAG_BY_FAMILY || h->nlmsg_len < NLMSG_LENGTH(sizeof(struct inet_diag_msg))) {
+        ok = 0;
+        break;
+      }
+      struct inet_diag_msg *msg = NLMSG_DATA(h);
+      if (msg->idiag_state == 10 && msg->idiag_inode == expected && msg->idiag_wqueue == 2) { ++found; }
+    }
+  }
+  close(fd);
+  return ok && found == 1 && done;
+}
+
 static int sockets(void) {
   int route = socket(AF_NETLINK, SOCK_RAW, NETLINK_ROUTE);
   int tcp = socket(AF_INET, SOCK_STREAM, 0);
@@ -225,7 +266,8 @@ static int sockets(void) {
   int length = snprintf(expected, sizeof(expected), "socket:[%lu]", (unsigned long)b.st_ino);
   ok = ok && readlink(path, buf, sizeof(buf)) == length && !memcmp(buf, expected, length);
   snprintf(expected, sizeof(expected), " %lu\n", (unsigned long)b.st_ino);
-  ok = ok && !listen(tcp, 2) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 && strstr(buf, expected);
+  ok = ok && !listen(tcp, 2) && tcp_diagnostics(b.st_ino) && contents("/proc/net/tcp", buf, sizeof(buf), 127) > 0 &&
+       strstr(buf, expected);
   close(alias);
   close(tcp);
   close(route);

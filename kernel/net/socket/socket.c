@@ -149,7 +149,11 @@ bool cell_fd_socket_info(int fd, int32_t *type, int32_t *proto) {
             : file->socket_proto == IPPROTO_TCP  ? SOCK_STREAM
                                                  : SOCK_DGRAM;
   }
-  if (proto != NULL) { *proto = file->socket_proto == UNIX_DGRAM_PROTOCOL ? 0 : file->socket_proto; }
+  if (proto != NULL) {
+    *proto = file->socket_proto == ROUTE_PROTOCOL        ? file->route_protocol
+             : file->socket_proto == UNIX_DGRAM_PROTOCOL ? 0
+                                                         : file->socket_proto;
+  }
   return true;
 }
 

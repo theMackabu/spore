@@ -724,6 +724,8 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_vmstat_text);
   case RAMFS_DEV_STAT:
     return read_generated_device(&out, proc_stat_text);
+  case RAMFS_DEV_NET_SOCKSTAT:
+  case RAMFS_DEV_NET_SNMP:
   case RAMFS_DEV_NET_TCP:
   case RAMFS_DEV_NET_UDP:
   case RAMFS_DEV_NET_UNIX:
