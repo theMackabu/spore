@@ -636,7 +636,7 @@ void vmm_count_rss(const struct user_address_space *as, uint64_t start, uint64_t
       ++usage->resident;
       unsigned refs = pmm_refcount(pte & PTE_ADDR_MASK);
       // A cached page has one additional reference held by the cache itself.
-      if (pte & PTE_FILE_CACHE) {
+      if (vmm_file_page_cached(pte & PTE_ADDR_MASK)) {
         if (refs) { --refs; }
       } else {
         ++usage->anonymous;

@@ -36,6 +36,10 @@ static struct vmm_file_page **page_slot(uint64_t pa) {
   return slot;
 }
 
+bool vmm_file_page_cached(uint64_t pa) {
+  return *page_slot(pa) != NULL;
+}
+
 void vmm_file_page_register(struct vmm_file_page *page) {
   struct vmm_file_page **bucket = bucket_for(page->pa);
   page->next = *bucket;

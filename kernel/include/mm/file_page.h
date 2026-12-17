@@ -13,6 +13,7 @@ struct vmm_file_page {
 };
 
 void vmm_file_pages_init(void (*mark_dirty)(struct vmm_file_page *page));
+bool vmm_file_page_cached(uint64_t pa);
 void vmm_file_page_register(struct vmm_file_page *page);
 void vmm_file_page_unregister(struct vmm_file_page *page);
 bool vmm_file_writer_add(uint64_t pa, uint64_t *pte, uint64_t va);
