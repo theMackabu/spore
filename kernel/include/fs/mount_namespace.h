@@ -43,3 +43,4 @@ void mountns_put_fs(struct ramfs *fs);
 const struct vfs_mount *vfs_domain_mount_at(const struct domain *domain, size_t index);
 const struct vfs_mount *mountns_at(const struct domain *domain, size_t index);
 bool mountns_pinned_path(const char *path);
+struct user_namespace *mountns_owner(const struct mount_namespace *ns);

@@ -60,3 +60,7 @@ char *uts_name(struct domain *domain, bool hostname) {
 bool uts_may_set(const struct domain *domain) {
   return cell_ns_capable(domain->uts ? domain->uts->owner : NULL, CAP_SYS_ADMIN);
 }
+
+struct user_namespace *uts_owner(const struct uts_namespace *ns) {
+  return ns ? ns->owner : NULL;
+}

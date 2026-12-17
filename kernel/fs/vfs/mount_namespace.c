@@ -479,7 +479,8 @@ int mountns_memory(const char *path, unsigned mode, unsigned flags, uint64_t pag
                                m->target,
                                pts ? "devpts" : "tmpfs",
                                options_for(m->access->flags),
-                               next_mount++, 0};
+                               next_mount++,
+                               0};
   ++live_entries;
   return attach_mounts(ns, m, m);
 }
@@ -930,4 +931,8 @@ int mountns_unstack(bool detach) {
   ns->stacked = NULL;
   drop_entries(old);
   return 0;
+}
+
+struct user_namespace *mountns_owner(const struct mount_namespace *ns) {
+  return ns ? ns->owner : NULL;
 }

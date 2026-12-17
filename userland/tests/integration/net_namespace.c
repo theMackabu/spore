@@ -1,6 +1,7 @@
 #include "integration.h"
 #include <arpa/inet.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <linux/rtnetlink.h>
 #include <net/if.h>
 #include <poll.h>
@@ -8,6 +9,8 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -60,7 +63,21 @@ static int receive_byte(int fd, char expected) {
 }
 
 static int private_network(int inherited, struct sockaddr_in a) {
+  int original = open("/proc/self/ns/net", O_RDONLY);
+  struct stat before, after;
+  if (original < 0 || fstat(original, &before)) { return 10; }
   if (unshare(CLONE_NEWNET)) { return 1; }
+  int saved = open("/proc/self/ns/net", O_RDONLY);
+  int parent = syscall(SYS_pidfd_open, getppid(), 0);
+  if (saved < 0 || parent < 0 || setns(original, CLONE_NEWUTS) != -1 || errno != EINVAL ||
+      setns(parent, CLONE_NEWNET | CLONE_NEWUTS) || stat("/proc/self/ns/net", &after) ||
+      before.st_ino != after.st_ino || setns(saved, 0) || stat("/proc/self/ns/net", &after) ||
+      before.st_ino == after.st_ino) {
+    return 11;
+  }
+  close(saved);
+  close(original);
+  close(parent);
   int udp = socket(AF_INET, SOCK_DGRAM, 0);
   if (udp < 0 || sendto(udp, "x", 1, 0, (struct sockaddr *)&a, sizeof(a)) != -1 || errno != ENETUNREACH) { return 2; }
   if (!start_loopback()) { return 3; }

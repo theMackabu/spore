@@ -16,3 +16,4 @@ void uts_release(struct uts_namespace *ns);
 bool uts_may_set(const struct domain *domain);
 int uts_unshare(struct thread *leader);
 char *uts_name(struct domain *domain, bool hostname);
+struct user_namespace *uts_owner(const struct uts_namespace *ns);

@@ -16,3 +16,4 @@ struct namespace_ref namespace_of(const struct domain *domain, enum namespace_ki
 const char *namespace_name(enum namespace_kind kind);
 void namespace_retain(struct namespace_ref ns);
 void namespace_release(struct namespace_ref ns);
+int cell_setns(int fd, unsigned flags);

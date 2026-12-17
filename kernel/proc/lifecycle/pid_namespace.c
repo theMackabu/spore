@@ -179,3 +179,11 @@ bool pidns_has_dead_parent(const struct domain *domain) {
   }
   return false;
 }
+
+bool pidns_can_join(const struct pid_namespace *current, const struct pid_namespace *target) {
+  if (target && target->dead) { return false; }
+  while (target && target != current) {
+    target = target->parent;
+  }
+  return target == current;
+}

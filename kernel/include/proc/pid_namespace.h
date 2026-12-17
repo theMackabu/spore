@@ -26,3 +26,4 @@ int pidns_self_view(int global);
 int pidns_reaper(const struct domain *domain);
 bool pidns_mark_dead(struct domain *domain);
 bool pidns_has_dead_parent(const struct domain *domain);
+bool pidns_can_join(const struct pid_namespace *current, const struct pid_namespace *target);
