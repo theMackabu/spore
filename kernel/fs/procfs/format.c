@@ -13,6 +13,7 @@
 #include "net/namespace.h"
 #include "proc/accounting.h"
 #include "proc/domain.h"
+#include "proc/memory.h"
 #include "proc/thread.h"
 
 #include <stddef.h>
@@ -337,6 +338,63 @@ size_t proc_fs_tmp_text(char *dst, size_t cap) {
   size_t len = 0;
   proc_append_str(dst, cap, &len, "tmpfs mounted at /tmp\n");
   return len;
+}
+
+size_t proc_interrupts_text(char *dst, size_t cap) {
+  size_t n = 0;
+  uint32_t cpus = smp_online_cpu_count();
+  for (uint32_t i = 0; i < cpus; ++i) {
+    proc_append_str(dst, cap, &n, "       CPU");
+    proc_append_u64(dst, cap, &n, i);
+  }
+  proc_append_str(dst, cap, &n, "\n  0:");
+  for (uint32_t i = 0; i < cpus; ++i) {
+    proc_append_char(dst, cap, &n, ' ');
+    proc_append_u64(dst, cap, &n, cell_timer_interrupts(i));
+  }
+  proc_append_str(dst, cap, &n, " timer\n");
+  return n;
+}
+
+size_t proc_diskstats_text(char *dst, size_t cap) {
+  struct ext2_stats stats = ext2_get_stats();
+  size_t n = 0;
+  proc_append_str(dst, cap, &n, " 254 0 vda ");
+  proc_append_u64(dst, cap, &n, stats.disk_reads);
+  proc_append_str(dst, cap, &n, " 0 ");
+  proc_append_u64(dst, cap, &n, stats.sectors_read);
+  proc_append_str(dst, cap, &n, " 0 ");
+  proc_append_u64(dst, cap, &n, stats.block_cache_flushes);
+  proc_append_str(dst, cap, &n, " 0 ");
+  proc_append_u64(dst, cap, &n, stats.sectors_written);
+  proc_append_str(dst, cap, &n, " 0 0 0 0\n");
+  return n;
+}
+
+size_t proc_vmstat_text(char *dst, size_t cap) {
+  size_t n = 0;
+  struct ext2_stats stats = ext2_get_stats();
+  const struct {
+    const char *name;
+    uint64_t value;
+  } counters[] = {
+    {"nr_free_pages", pmm_free_pages()},
+    {"nr_file_pages", vfs_get_stats().page_cache_pages},
+    {"nr_shmem", ramfs_backing_used_pages()},
+    {"pgpgin", stats.sectors_read / 2},
+    {"pgpgout", stats.sectors_written / 2},
+    {"pswpin", 0},
+    {"pswpout", 0},
+    {"pgfault", cell_fault_count(false)},
+    {"pgmajfault", cell_fault_count(true)},
+  };
+  for (size_t i = 0; i < sizeof(counters) / sizeof(*counters); ++i) {
+    proc_append_str(dst, cap, &n, counters[i].name);
+    proc_append_char(dst, cap, &n, ' ');
+    proc_append_u64(dst, cap, &n, counters[i].value);
+    proc_append_char(dst, cap, &n, '\n');
+  }
+  return n;
 }
 
 size_t proc_stat_text(char *dst, size_t cap) {

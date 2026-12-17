@@ -48,6 +48,7 @@ static bool cache_flush_entry(struct block_cache_entry *entry) {
     return false;
   }
   entry->dirty = false;
+  ext2_stat_counters.sectors_written += entry->fs->block_size / 512;
   ++ext2_stat_counters.block_cache_flushes;
   return true;
 }
@@ -143,6 +144,8 @@ static struct block_cache_entry *cache_read(struct ext2_fs *fs, uint32_t block) 
       entry->data = NULL;
       return NULL;
     }
+    ++ext2_stat_counters.disk_reads;
+    ext2_stat_counters.sectors_read += fs->block_size / 512;
     cache_insert(entry, fs, block);
   } else {
     ++ext2_stat_counters.block_cache_hits;
@@ -190,6 +193,7 @@ bool ext2_write_blocks_direct(struct ext2_fs *fs, uint32_t first_block, const vo
   }
   uint32_t bytes = block_count * fs->block_size;
   if (!fs->write(fs->ctx, (uint64_t)first_block * fs->block_size, src, bytes)) { return false; }
+  ext2_stat_counters.sectors_written += bytes / 512;
   const uint8_t *in = src;
   for (uint32_t i = 0; i < block_count; ++i) {
     cache_update_clean(fs, first_block + i, in + (uint64_t)i * fs->block_size);

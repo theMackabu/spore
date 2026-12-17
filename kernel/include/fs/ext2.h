@@ -76,6 +76,7 @@ struct ext2_stats {
   uint64_t block_cache_misses;
   uint64_t block_cache_writes;
   uint64_t block_cache_flushes;
+  uint64_t disk_reads, sectors_read, sectors_written;
 };
 
 constexpr uint32_t EXT2_ROOT_INO = 2;

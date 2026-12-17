@@ -150,9 +150,26 @@ static bool populate_dev(struct ramfs *fs, int dev) {
 }
 
 static bool populate_proc(struct ramfs *fs, int proc) {
-  static const char overflow_id[] = "65534\n";
-  if (!ramfs_add_boot_file(fs, "/proc/sys/kernel/overflowuid", overflow_id, sizeof(overflow_id) - 1, 0444) ||
-      !ramfs_add_boot_file(fs, "/proc/sys/kernel/overflowgid", overflow_id, sizeof(overflow_id) - 1, 0444)) {
+  static const struct {
+    const char *path, *text;
+  } constants[] = {
+    {"/proc/cmdline", "\n"}, // No Linux kernel command line is passed by the loader.
+    {"/proc/swaps", "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"},
+    {"/proc/sys/kernel/overflowuid", "65534\n"},
+    {"/proc/sys/kernel/overflowgid", "65534\n"},
+    {"/proc/sys/kernel/pid_max", "2147483647\n"},
+    {"/proc/sys/vm/overcommit_memory", "1\n"},
+  };
+  for (size_t i = 0; i < sizeof(constants) / sizeof(*constants); ++i) {
+    if (!ramfs_add_boot_file(fs, constants[i].path, constants[i].text, kstrlen(constants[i].text), 0444)) {
+      return false;
+    }
+  }
+  int kernel = ramfs_find_child(fs, ramfs_find_child(fs, proc, "sys"), "kernel");
+  int random = ramfs_add_node(fs, kernel, "random", true, true);
+  if (!add_device(fs, kernel, "osrelease", RAMFS_DEV_OSRELEASE, READ_ONLY_FILE) ||
+      !add_device(fs, kernel, "hostname", RAMFS_DEV_HOSTNAME, READ_ONLY_FILE) ||
+      !add_device(fs, random, "uuid", RAMFS_DEV_UUID, READ_ONLY_FILE)) {
     return false;
   }
   int net = ramfs_add_node(fs, proc, "net", true, true);
@@ -173,6 +190,10 @@ static bool populate_proc(struct ramfs *fs, int proc) {
     {"loadavg", RAMFS_DEV_LOADAVG, READ_ONLY_FILE},
     {"mounts", RAMFS_DEV_MOUNTS, READ_ONLY_FILE},
     {"stat", RAMFS_DEV_STAT, READ_ONLY_FILE},
+    {"version", RAMFS_DEV_VERSION, READ_ONLY_FILE},
+    {"interrupts", RAMFS_DEV_INTERRUPTS, READ_ONLY_FILE},
+    {"diskstats", RAMFS_DEV_DISKSTATS, READ_ONLY_FILE},
+    {"vmstat", RAMFS_DEV_VMSTAT, READ_ONLY_FILE},
     {"kmsg", RAMFS_DEV_KMSG, READ_ONLY_FILE},
     {"filesystems", RAMFS_DEV_FILESYSTEMS, READ_ONLY_FILE},
     {"partitions", RAMFS_DEV_PARTITIONS, READ_ONLY_FILE},
@@ -209,6 +230,7 @@ bool ramfs_populate(struct ramfs *fs, int root, const struct spore_boot_module *
   int sys = add_mount(fs, root, "sys", RAMFS_MOUNT_SYS);
   int tmp = add_mount(fs, root, "tmp", RAMFS_MOUNT_TMP);
   if (tmp < 0 || dev < 0 || proc < 0 || sys < 0) { return false; }
+  ramfs_inode_at(fs, proc)->mode = ramfs_inode_at(fs, sys)->mode = 0040555;
   ramfs_inode_at(fs, tmp)->mode = 0041777;
   if (add_mount(fs, root, "run", RAMFS_MOUNT_RUN) < 0) { return false; }
   if (!populate_dev(fs, dev) || !populate_proc(fs, proc) || !populate_cpu(fs, sys)) { return false; }

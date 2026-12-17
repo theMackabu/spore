@@ -49,6 +49,7 @@ int cell_sync_shared_vmas(uint64_t start, uint64_t end, bool durable);
 int cell_discard_vma_pages(uint64_t start, uint64_t end, bool lazy_free);
 int cell_protect_vma(uint64_t start, uint64_t end, uint32_t prot);
 size_t cell_resident_pages(uint64_t start, uint64_t end);
+uint64_t cell_fault_count(bool major);
 bool cell_memory_accounting(const struct domain *domain, struct cell_memory_accounting *out);
 
 struct user_address_space *cell_current_as(void);

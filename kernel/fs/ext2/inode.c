@@ -168,6 +168,8 @@ bool ext2_read_file(struct ext2_fs *fs, const struct ext2_node *node, uint64_t o
       }
       if (run_blocks > 1 && !ext2_cache_range_has_dirty(fs, disk_block, run_blocks) &&
           fs->read(fs->ctx, (uint64_t)disk_block * fs->block_size, out + done, run_bytes)) {
+        ++ext2_stat_counters.disk_reads;
+        ext2_stat_counters.sectors_read += run_bytes / 512;
         done += run_bytes;
         off += run_bytes;
         continue;

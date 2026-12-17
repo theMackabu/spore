@@ -72,8 +72,15 @@ private_copy:
   return true;
 }
 
+static uint64_t faults, major_faults;
+uint64_t cell_fault_count(bool major) {
+  return major ? major_faults : faults;
+}
+
 static void note_fault(struct domain *domain, bool major) {
   if (domain == NULL) { return; }
+  ++faults;
+  if (major) { ++major_faults; }
   struct thread *thread = cell_current_thread_internal();
   if (thread && thread->domain == domain) {
     if (major) {

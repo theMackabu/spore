@@ -10,6 +10,7 @@
 #include "lib/kprintf.h"
 #include "lib/kstr.h"
 #include "lib/mem.h"
+#include "lib/random.h"
 #include "mm/pmm.h"
 #include "net/net.h"
 #include "net/socket.h"
@@ -21,6 +22,7 @@
 #include "proc/memory.h"
 #include "proc/thread.h"
 #include "proc/user_namespace.h"
+#include "proc/uts.h"
 #include "text.h"
 #include "tty/pty.h"
 #include "tty/tty.h"
@@ -735,6 +737,39 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
     return read_generated_device(&out, proc_loadavg_text);
   case RAMFS_DEV_MOUNTS:
     return read_mounts(&out, domain, false);
+  case RAMFS_DEV_VERSION:
+    return read_text_device(&out, "Spore version " SPORE_VERSION "\n", sizeof("Spore version " SPORE_VERSION "\n") - 1);
+  case RAMFS_DEV_OSRELEASE:
+    return read_text_device(&out, SPORE_VERSION "\n", sizeof(SPORE_VERSION));
+  case RAMFS_DEV_HOSTNAME: {
+    char name[UTS_NAME_SIZE + 1];
+    size_t n = 0;
+    proc_append_str(name, sizeof(name), &n, uts_name(domain, true));
+    proc_append_char(name, sizeof(name), &n, '\n');
+    return read_text_device(&out, name, n);
+  }
+  case RAMFS_DEV_UUID: {
+    if (offset >= 37) { return 0; }
+    if (!offset || !file->uuid[0]) {
+      uint8_t bytes[16];
+      random_bytes(bytes, sizeof(bytes));
+      bytes[6] = (bytes[6] & 15) | 0x40;
+      bytes[8] = (bytes[8] & 63) | 0x80;
+      size_t n = 0;
+      for (size_t i = 0; i < 16; ++i) {
+        if (i == 4 || i == 6 || i == 8 || i == 10) { proc_append_char(file->uuid, sizeof(file->uuid), &n, '-'); }
+        proc_append_hex_digits(file->uuid, sizeof(file->uuid), &n, bytes[i], 2);
+      }
+      proc_append_char(file->uuid, sizeof(file->uuid), &n, '\n');
+    }
+    return read_text_device(&out, file->uuid, 37);
+  }
+  case RAMFS_DEV_INTERRUPTS:
+    return read_generated_device(&out, proc_interrupts_text);
+  case RAMFS_DEV_DISKSTATS:
+    return read_generated_device(&out, proc_diskstats_text);
+  case RAMFS_DEV_VMSTAT:
+    return read_generated_device(&out, proc_vmstat_text);
   case RAMFS_DEV_STAT:
     return read_generated_device(&out, proc_stat_text);
   case RAMFS_DEV_NET_TCP:

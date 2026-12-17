@@ -53,6 +53,7 @@ struct open_file {
   union {
     struct {
       struct pipe_obj *pipe;
+      char uuid[38];
       bool name_unlinked, name_unresolved, open_notified;
       struct vfs_entry_name notify_name;
       struct open_file *name_next, **name_link;

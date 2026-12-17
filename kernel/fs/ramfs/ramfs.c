@@ -169,7 +169,8 @@ int ramfs_add_node(struct ramfs *fs, int parent, const char *name, bool is_dir, 
   node->links_count = is_dir ? 2 : 1;
   node->writable = writable;
   node->mount = ramfs_inode_at(fs, parent)->mount;
-  node->mode = is_dir ? 0040777u : 0100666u;
+  bool system = node->mount == RAMFS_MOUNT_PROC || node->mount == RAMFS_MOUNT_SYS;
+  node->mode = is_dir ? (system ? 0040555u : 0040777u) : 0100666u;
   attach_name(fs, index, parent, name, len);
   return index;
 }
