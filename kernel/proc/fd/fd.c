@@ -3,6 +3,7 @@
 #include "flock.h"
 #include "proc/epoll.h"
 #include "proc/signalfd.h"
+#include "record_lock.h"
 
 #include "fs/notify.h"
 #include "lib/kprintf.h"
@@ -72,6 +73,7 @@ void cell_release_open_file(struct open_file *file) {
     if (file->type == OPEN_URING) { uring_release(&file->ring); }
     if (file->type == OPEN_VFS || file->type == OPEN_PIPE) { fsnotify_closed(file); }
     if (file->epoll_observers || file->type == OPEN_EPOLL) { cell_epoll_release_file(file); }
+    cell_record_unlock_file(0, file);
     cell_flock_release(file);
     if (cell_pipe_release_file(file)) {
       cell_pipe_notify();

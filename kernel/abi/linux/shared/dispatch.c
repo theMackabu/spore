@@ -534,7 +534,7 @@ l_dup:
 l_dup3:
   return cell_fd_dup3((int)a0, (int)a1, (int)a2);
 l_fcntl:
-  return sys_fcntl(a0, a1, a2);
+  return sys_fcntl(f, a0, a1, a2);
 l_flock: { return cell_fd_flock((int)a0, (int)a1, f); }
 l_getcwd:
   return sys_getcwd(a0, a1);

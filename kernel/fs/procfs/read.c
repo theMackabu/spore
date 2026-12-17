@@ -127,6 +127,8 @@ static const char *wait_reason_text(enum wait_reason reason) {
     return "kmsg";
   case WAIT_URING:
     return "io_uring";
+  case WAIT_RECORD_LOCK:
+    return "fcntl";
   case WAIT_FLOCK:
     return "flock";
   default:

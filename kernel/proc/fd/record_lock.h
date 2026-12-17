@@ -10,6 +10,7 @@ enum record_lock_type { RECORD_READ, RECORD_WRITE, RECORD_UNLOCK };
 struct record_lock_range {
   uint64_t start, end;
   int owner;
+  const struct open_file *ofd;
   enum record_lock_type type;
 };
 

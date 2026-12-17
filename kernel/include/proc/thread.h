@@ -37,6 +37,7 @@ enum wait_reason {
   WAIT_INOTIFY,
   WAIT_PTY,
   WAIT_FLOCK,
+  WAIT_RECORD_LOCK,
   WAIT_EVENTFD,
   WAIT_SIGNALFD,
   WAIT_SIGWAIT,
@@ -98,6 +99,11 @@ struct thread_wait {
     };
     struct {
       union {
+        struct {
+          uint64_t lock_start, lock_end;
+          uint8_t lock_type;
+          bool ofd;
+        };
         uint8_t flock_mode;
         struct {
           uint64_t event_arg;

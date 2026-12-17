@@ -282,6 +282,7 @@ static bool record_lock_regression(void) {
   int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0600);
   if (fd < 0) { return false; }
   int alias = open(path, O_RDWR);
+  int other = open(path, O_RDWR);
   unlink(path);
   struct flock lock = {.l_type = F_WRLCK, .l_start = 10, .l_len = 90};
   bool ok = alias >= 0 && fcntl(fd, F_SETLK, &lock) == 0;
@@ -289,7 +290,17 @@ static bool record_lock_regression(void) {
   ok = ok && fcntl(alias, F_SETLK, &lock) == 0 && check_record_locks(fd, true);
   if (alias >= 0) { close(alias); }
   ok = ok && check_record_locks(fd, false);
+  int copy = dup(fd);
+  lock = (struct flock){.l_type = F_WRLCK, .l_len = 10};
+  ok = ok && other >= 0 && copy >= 0 && !fcntl(fd, F_OFD_SETLK, &lock) && !fcntl(copy, F_OFD_SETLK, &lock) &&
+       fcntl(other, F_OFD_SETLK, &lock) == -1 && errno == EAGAIN && !fcntl(other, F_OFD_GETLK, &lock) &&
+       lock.l_pid == -1;
   close(fd);
+  lock.l_pid = 0;
+  ok = ok && fcntl(other, F_SETLK, &lock) == -1 && errno == EAGAIN;
+  close(copy);
+  ok = ok && !fcntl(other, F_OFD_SETLK, &lock);
+  close(other);
   return ok;
 }
 

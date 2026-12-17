@@ -104,7 +104,7 @@ static bool wait_is_restartable(const struct thread_wait *wait) {
   if (reason == WAIT_FUTEX) { return !wait->has_deadline; }
   return reason == WAIT_CHILD || reason == WAIT_STDIN || reason == WAIT_SOCKET || reason == WAIT_PIPE ||
          reason == WAIT_FIFO_OPEN || reason == WAIT_INOTIFY || reason == WAIT_PTY || reason == WAIT_FLOCK ||
-         reason == WAIT_EVENTFD || reason == WAIT_SIGNALFD || reason == WAIT_KMSG;
+         reason == WAIT_RECORD_LOCK || reason == WAIT_EVENTFD || reason == WAIT_SIGNALFD || reason == WAIT_KMSG;
 }
 
 static bool thread_requires_deferred_signal_frame(const struct thread *thread) {

@@ -10,13 +10,17 @@ enum {
   F_GET_SEALS = 1034,
   F_GETLK = 5,
   F_SETLK = 6,
+  F_SETLKW = 7,
+  F_OFD_GETLK = 36,
+  F_OFD_SETLK = 37,
+  F_OFD_SETLKW = 38,
   F_GETFL = 3,
   F_SETFL = 4,
   EINVAL = 22,
   EOPNOTSUPP = 95,
 };
 
-int64_t sys_fcntl(uint64_t fd_num, uint64_t cmd, uint64_t arg) {
+int64_t sys_fcntl(struct trap_frame *frame, uint64_t fd_num, uint64_t cmd, uint64_t arg) {
   if (cmd == F_DUPFD) { return cell_fd_dup((int)fd_num, (int)arg); }
   if (cmd == F_DUPFD_CLOEXEC) {
     int fd = cell_fd_dup((int)fd_num, (int)arg);
@@ -26,7 +30,10 @@ int64_t sys_fcntl(uint64_t fd_num, uint64_t cmd, uint64_t arg) {
     }
     return fd;
   }
-  if (cmd == F_GETLK || cmd == F_SETLK) { return sys_record_lock(fd_num, arg, cmd == F_GETLK); }
+  if ((cmd >= F_GETLK && cmd <= F_SETLKW) || (cmd >= F_OFD_GETLK && cmd <= F_OFD_SETLKW)) {
+    return sys_record_lock(frame, fd_num, arg, cmd == F_GETLK || cmd == F_OFD_GETLK,
+                           cmd == F_SETLKW || cmd == F_OFD_SETLKW, cmd >= F_OFD_GETLK);
+  }
   if (cmd == F_GETFD) { return cell_fd_get_fd_flags((int)fd_num); }
   if (cmd == F_SETFD) { return cell_fd_set_fd_flags((int)fd_num, (int)arg); }
   if (cmd == F_GETFL) { return cell_fd_get_flags((int)fd_num); }

@@ -72,7 +72,7 @@ void linux_x86_64_syscall(struct trap_frame *f) {
       break;
     case 33:
       if (args[0] == args[1]) {
-        rc = cell_syscall_allowed(SYS_DUP3) ? sys_fcntl(args[0], 1, 0) : -1;
+        rc = cell_syscall_allowed(SYS_DUP3) ? sys_fcntl(f, args[0], 1, 0) : -1;
         if (rc >= 0) { rc = (int)args[0]; }
         goto done;
       }

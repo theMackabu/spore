@@ -5,6 +5,7 @@
 #include "proc/domain.h"
 #include "proc/fd.h"
 #include "proc/pid_namespace.h"
+#include "proc/thread.h"
 
 struct linux_flock {
   int16_t type, whence;
@@ -12,13 +13,14 @@ struct linux_flock {
   int32_t pid;
 };
 
-int64_t sys_record_lock(uint64_t fd, uint64_t arg, bool query) {
+int64_t sys_record_lock(struct trap_frame *frame, uint64_t fd, uint64_t arg, bool query, bool wait, bool ofd) {
   struct open_file *file = cell_fd_file(fd);
   if (!file || (file->flags & LINUX_O_PATH)) { return -9; }
   if (file->type != OPEN_VFS) { return -9; }
   struct linux_flock lock;
   struct user_address_space *as = syscall_active_as();
   if (!syscall_user_readable(arg, sizeof(lock)) || !vmm_copy_from_user(as, &lock, arg, sizeof(lock))) { return -14; }
+  if (ofd && lock.pid) { return -22; }
   if (lock.type < RECORD_READ || lock.type > (query ? RECORD_WRITE : RECORD_UNLOCK)) { return -22; }
   if (!query && ((lock.type == RECORD_READ && !linux_open_readable(file->flags)) ||
                  (lock.type == RECORD_WRITE && !linux_open_writable(file->flags)))) {
@@ -46,14 +48,25 @@ int64_t sys_record_lock(uint64_t fd, uint64_t arg, bool query) {
     start += lock.len;
     if (start < 0) { return -22; }
   }
-  struct record_lock_range range = {.type = lock.type, .start = start, .end = end, .owner = cell_current_pid()};
+  struct record_lock_range range = {
+    .type = lock.type, .start = start, .end = end, .owner = ofd ? 0 : cell_current_pid(), .ofd = ofd ? file : NULL};
   int rc = cell_record_lock(file, &range, query);
+  if (rc == -11 && wait && frame) {
+    cell_retain_open_file(file);
+    return cell_block_current(frame, (struct thread_wait){.reason = WAIT_RECORD_LOCK,
+                                                          .target = (int)fd,
+                                                          .held_file = file,
+                                                          .lock_start = range.start,
+                                                          .lock_end = range.end,
+                                                          .lock_type = range.type,
+                                                          .ofd = ofd});
+  }
   if (rc || !query) { return rc; }
   lock.type = range.type;
   if (range.type != RECORD_UNLOCK) {
     lock.whence = 0;
     lock.start = range.start;
-    lock.pid = pidns_self_view(range.owner);
+    lock.pid = range.ofd ? -1 : pidns_self_view(range.owner);
     lock.len = range.end > (uint64_t)INT64_MAX ? 0 : (int64_t)(range.end - range.start);
   }
   return syscall_user_writable(arg, sizeof(lock)) && vmm_copy_to_user(as, arg, &lock, sizeof(lock)) ? 0 : -14;
