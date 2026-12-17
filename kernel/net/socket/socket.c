@@ -102,8 +102,9 @@ unsigned tcp_linux_state(const struct open_file *file) {
 }
 
 struct linux_tcp_info tcp_linux_info(const struct open_file *file) {
+  unsigned mss_cap = net_is_v6(file->tcp_remote_ip) ? 1440 : CELL_TCP_TX_CAP;
   unsigned mss = file->tcp_remote_mss;
-  if (!mss || mss > CELL_TCP_TX_CAP) { mss = CELL_TCP_TX_CAP; }
+  if (!mss || mss > mss_cap) { mss = mss_cap; }
   uint32_t used = tcp_rx_available(file), cap = socket_effective_buffer(file, true);
   uint8_t scales = (file->tcp_remote_window_scale & 15) | (file->tcp_local_window_scale << 4);
   return (struct linux_tcp_info){.state = tcp_linux_state(file),
@@ -113,8 +114,8 @@ struct linux_tcp_info tcp_linux_info(const struct open_file *file) {
                                  .options = scales ? 4 : 0,
                                  .rto = file->tcp_rto_ticks * 10000,
                                  .snd_mss = mss,
-                                 .rcv_mss = CELL_TCP_TX_CAP,
-                                 .advmss = CELL_TCP_TX_CAP,
+                                 .rcv_mss = mss_cap,
+                                 .advmss = mss_cap,
                                  .unacked =
                                    file->tcp_state == TCP_LISTEN ? file->tcp_pending_count : file->tcp_tx_count,
                                  .sacked = file->tcp_state == TCP_LISTEN ? file->tcp_listen_backlog : 0,

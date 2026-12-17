@@ -69,7 +69,8 @@ static uint32_t tcp_send_chunk_limit(const struct open_file *file) {
   if (file->tcp_tx_bytes >= limit) { return 0; }
   limit -= file->tcp_tx_bytes;
   if (file->tcp_remote_mss && limit > file->tcp_remote_mss) { limit = file->tcp_remote_mss; }
-  return limit < CELL_TCP_TX_CAP ? limit : CELL_TCP_TX_CAP;
+  unsigned cap = net_is_v6(file->tcp_remote_ip) ? 1440 : CELL_TCP_TX_CAP;
+  return limit < cap ? limit : cap;
 }
 
 bool cell_tcp_socket_writable(const struct open_file *file) {

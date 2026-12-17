@@ -1,4 +1,5 @@
 #include "net/net.h"
+#include "ipv6.h"
 #include "packet.h"
 
 #include "drivers/virtio_net.h"
@@ -344,7 +345,6 @@ bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t 
     account_loopback(ns, (net_is_v6(dst_ip) ? 40 : 20) + UDP_HEADER_LEN + len);
     return cell_net_deliver_udp(ns, dst_ip, ttl, src_port, dst_port, payload, len);
   }
-  if (net_is_v6(dst_ip)) return false;
   if (!cell_egress_allowed(NET_IP_UDP, dst_ip, dst_port)) {
     kprintf("[kernel] net: tx denied proto=udp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
@@ -357,6 +357,7 @@ bool net_udp_send_ttl_tos(struct net_namespace *ns, uint16_t src_port, net_ip_t 
   store_be16(packet + 4, (uint16_t)(UDP_HEADER_LEN + len));
   store_be16(packet + 6, 0);
   kmemcpy(packet + UDP_HEADER_LEN, payload, len);
+  if (net_is_v6(dst_ip)) return ipv6_send(dst_ip, NET_IP_UDP, ttl, tos, packet, UDP_HEADER_LEN + len);
   uint16_t sum = net_transport_checksum(local_ip, dst_ip, NET_IP_UDP, packet, UDP_HEADER_LEN + len);
   store_be16(packet + 6, sum == 0 ? 0xffffu : sum);
   return send_ipv4_frame(&frame, NET_IP_UDP, ttl, tos, dst_ip, UDP_HEADER_LEN + len);
@@ -398,7 +399,6 @@ bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src
     cell_net_deliver_tcp(ns, dst_ip, src_port, dst_port, seq, ack, window, flags, options, options_len, payload, len);
     return true;
   }
-  if (net_is_v6(dst_ip)) return false;
   if (!cell_egress_allowed(NET_IP_TCP, dst_ip, dst_port)) {
     kprintf("[kernel] net: tx denied proto=tcp dst=%x:%u\n", (unsigned)dst_ip, (unsigned)dst_port);
     return false;
@@ -420,6 +420,7 @@ bool net_tcp_send_segment_options_ttl_tos(struct net_namespace *ns, uint16_t src
   store_be16(packet + 18, 0);
   if (options_len != 0) { kmemcpy(packet + TCP_HEADER_LEN, options, options_len); }
   if (len != 0) { kmemcpy(packet + header_len, payload, len); }
+  if (net_is_v6(dst_ip)) return ipv6_send(dst_ip, NET_IP_TCP, ttl, tos, packet, header_len + len);
   store_be16(packet + 16, net_transport_checksum(local_ip, dst_ip, NET_IP_TCP, packet, header_len + len));
   return send_ipv4_frame(&frame, NET_IP_TCP, ttl, tos, dst_ip, header_len + len);
 }
@@ -492,6 +493,10 @@ static void handle_icmp(const struct net_rx_header *h, const uint8_t *icmp) {
 }
 
 void net_receive_ethernet(const uint8_t *frame, size_t len) {
+  if (len >= 14 && frame[12] == 0x86 && frame[13] == 0xdd) {
+    ipv6_receive(frame, len);
+    return;
+  }
   struct net_rx_header h;
   if (len < ETH_HEADER_LEN || !mac_is_for_us(frame) || !spore_net_decode_ethernet(frame, len, &h)) { return; }
   const uint8_t *ip = frame + ETH_HEADER_LEN;
@@ -521,9 +526,11 @@ void net_receive_ethernet(const uint8_t *frame, size_t len) {
 void net_poll(void) {
   virtio_net_poll();
   arp_retry_pending();
+  ipv6_poll();
 }
 
 void net_init(void) {
+  ipv6_init();
   local_ip = net_ipv4(10, 0, 2, 15);
   gateway_ip = net_ipv4(10, 0, 2, 2);
   netmask = net_ipv4(255, 255, 255, 0);

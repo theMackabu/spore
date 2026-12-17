@@ -41,6 +41,7 @@ fn main() {
             "exec/elf",
             "arch/aarch64/mmu",
             "net/net",
+            "net/ipv6",
             "net/socket/tcp/transmit",
             "net/socket/tcp/rto",
             "net/socket/tcp/handshake",

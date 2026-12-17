@@ -390,10 +390,11 @@ bool cell_egress_allowed(uint8_t proto, net_ip_t ip, uint16_t port) {
   return true;
 }
 
+static net_ip_t udp_source;
 bool cell_net_deliver_udp(struct net_namespace *, net_ip_t src_ip, uint8_t ttl, uint16_t src_port, uint16_t dst_port,
                           const void *payload, size_t len) {
   (void)ttl;
-  (void)src_ip;
+  udp_source = src_ip;
   (void)src_port;
   (void)dst_port;
   (void)payload;
@@ -911,7 +912,60 @@ static void test_arp_ignores_invalid_sender_sources(void) {
   assert(load_be16(sent_frame + 12) == ETH_TYPE_IPV4);
 }
 
+static uint16_t ipv6_checksum(const uint8_t *ip) {
+  uint8_t pseudo[40 + 1460] = {0};
+  unsigned n = load_be16(ip + 4);
+  assert(n <= 1460);
+  memcpy(pseudo, ip + 8, 32);
+  store_be16(pseudo + 34, n);
+  pseudo[39] = ip[6];
+  memcpy(pseudo + 40, ip + 40, n);
+  return ip_checksum(pseudo, 40 + n);
+}
+static void test_ipv6_neighbor_and_udp(void) {
+  net_init();
+  const uint8_t peer[16] = {0x20, 1, 0xd, 0xb8, [15] = 4};
+  const uint8_t router[16] = {0xfe, 0xc0, [15] = 2};
+  const uint8_t mac[6] = {0x52, 0x56, 0, 0, 0, 2};
+  const uint8_t local[16] = {0xfe, 0xc0, [15] = 0x15};
+  assert(net_udp_send(NULL, 49152, net_from_v6(peer), 80, "odd", 3));
+  assert(sent_frame_len == 86 && load_be16(sent_frame + 12) == 0x86dd && sent_frame[54] == 135);
+  assert(!memcmp(sent_frame + 62, router, 16) && !ipv6_checksum(sent_frame + 14));
+  uint8_t reply[86];
+  memcpy(reply, sent_frame, 86);
+  memcpy(reply, net_local_mac, 6);
+  memcpy(reply + 6, mac, 6);
+  uint8_t *ip = reply + 14;
+  memcpy(ip + 8, router, 16);
+  memcpy(ip + 24, local, 16);
+  ip[40] = 136;
+  ip[44] = 0x60;
+  ip[64] = 2;
+  memcpy(ip + 66, mac, 6);
+  store_be16(ip + 42, 0);
+  store_be16(ip + 42, ipv6_checksum(ip));
+  saw_frame = false;
+  ip[7] = 64;
+  net_receive_ethernet(reply, 86);
+  assert(!saw_frame);
+  ip[7] = 255;
+  net_receive_ethernet(reply, 86);
+  assert(saw_frame && sent_frame_len == 65 && !memcmp(sent_frame, mac, 6) && sent_frame[20] == 17);
+  assert(!memcmp(sent_frame + 38, peer, 16) && !ipv6_checksum(sent_frame + 14));
+  memcpy(ip, sent_frame + 14, 51);
+  memcpy(ip + 8, peer, 16);
+  memcpy(ip + 24, local, 16);
+  udp_source = 0;
+  ip[50] ^= 1;
+  net_receive_ethernet(reply, 65);
+  assert(!udp_source);
+  ip[50] ^= 1;
+  net_receive_ethernet(reply, 65);
+  assert(udp_source == net_from_v6(peer));
+}
+
 int main(void) {
+  test_ipv6_neighbor_and_udp();
   test_icmp_port_unreachable_maps_to_udp_socket_error();
   test_icmp_port_unreachable_maps_to_tcp_socket_error();
   test_icmp_error_requires_quoted_local_source();
