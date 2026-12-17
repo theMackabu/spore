@@ -1,4 +1,5 @@
 #include "drivers/virtio_net.h"
+#include "net/link.h"
 #include "net/net.h"
 #include "net/socket.h"
 #include "proc/accounting.h"
@@ -357,6 +358,8 @@ static uint8_t sent_frame[1514];
 static uint32_t sent_frame_len;
 static bool saw_tcp_segment;
 static bool saw_icmp_delivery;
+
+void packet_deliver(struct net_namespace *, int, const uint8_t *, size_t, bool, const struct open_file *) {}
 
 bool virtio_net_send_frame(const void *frame, uint32_t len) {
   assert(len <= sizeof(sent_frame));

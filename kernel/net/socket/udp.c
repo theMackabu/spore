@@ -161,6 +161,7 @@ int64_t cell_fd_dgram_send_kernel(int fd, net_ip_t ip, uint16_t port, const void
   struct open_file *file = cell_fd_file(fd);
   if (!file || file->type != OPEN_SOCKET) { return -9; }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL) { return unix_dgram_send(file, NULL, NULL, buf, len); }
+  if (file->socket_proto == PACKET_PROTOCOL) return packet_send(file, NULL, buf, len);
   if (file->socket_proto == ROUTE_PROTOCOL) { return route_send(file, buf, len); }
   return udp_send_payload(udp_socket_for_fd(cell_current_domain_internal(), fd), ip, port, buf, len);
 }

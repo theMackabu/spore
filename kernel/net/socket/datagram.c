@@ -75,6 +75,11 @@ static bool dgram_copy_source_to_domain(struct domain *domain, const struct open
   struct user_address_space *as = cell_domain_as(domain);
   uint32_t size;
   if (!addrlen || !vmm_copy_from_user(as, &size, addrlen, sizeof(size))) { return false; }
+  if (file->socket_proto == PACKET_PROTOCOL) {
+    uint32_t actual = sizeof(struct link_address);
+    if (size > actual) size = actual;
+    return vmm_copy_to_user(as, addr, &file->dgram_rx_head->link, size) && vmm_copy_to_user(as, addrlen, &actual, 4);
+  }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL) {
     const struct unix_name *name = &file->dgram_rx_head->unix_name;
     if (name->len) { return unix_copy_name(domain, name, addr, addrlen); }

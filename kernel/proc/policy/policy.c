@@ -238,3 +238,8 @@ int cell_apply_policy(const char *manifest) {
   kprintf("[kernel] policy applied: %s\n", manifest);
   return 0;
 }
+
+bool cell_egress_restricted(void) {
+  const struct domain *d = cell_current_domain_internal();
+  return d && d->caps && d->caps->restrict_egress;
+}

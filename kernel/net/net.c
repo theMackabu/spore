@@ -5,6 +5,7 @@
 #include "drivers/virtio_net.h"
 #include "lib/kprintf.h"
 #include "lib/mem.h"
+#include "net/link.h"
 #include "net/socket.h"
 #include "proc/accounting.h"
 #include "proc/policy.h"
@@ -144,7 +145,7 @@ static void send_arp(uint16_t op, const uint8_t *dst_mac, uint32_t target_ip, co
   store_ip(arp + 14, local_ip);
   kmemcpy(arp + 18, target_mac, 6);
   store_ip(arp + 24, target_ip);
-  (void)virtio_net_send_frame(frame, sizeof(frame));
+  (void)net_send_ethernet(frame, sizeof(frame));
 }
 
 static void arp_cache_put(uint32_t ip, const uint8_t mac[6]) {
@@ -244,7 +245,7 @@ static void arp_flush_pending(uint32_t next_hop, const uint8_t mac[6]) {
   for (size_t i = 0; i < ARP_PENDING_ENTRIES; ++i) {
     if (!arp_pending[i].used || arp_pending[i].next_hop != next_hop) { continue; }
     kmemcpy(arp_pending[i].frame, mac, 6);
-    (void)virtio_net_send_frame(arp_pending[i].frame, arp_pending[i].len);
+    (void)net_send_ethernet(arp_pending[i].frame, arp_pending[i].len);
     arp_pending[i].used = false;
     if (arp_pending_count != 0) { --arp_pending_count; }
   }
@@ -293,7 +294,7 @@ static bool send_ipv4_frame(struct ipv4_frame *frame, uint8_t proto, uint8_t ttl
   store_ip(ip + 16, dst_ip);
   store_be16(ip + 10, net_checksum(ip, IPV4_HEADER_LEN));
   uint32_t frame_len = (uint32_t)(ETH_HEADER_LEN + IPV4_HEADER_LEN + len);
-  return resolved ? virtio_net_send_frame(frame, frame_len) : queue_ipv4_for_arp(next_hop, (uint8_t *)frame, frame_len);
+  return resolved ? net_send_ethernet(frame, frame_len) : queue_ipv4_for_arp(next_hop, (uint8_t *)frame, frame_len);
 }
 
 static void send_icmp_port_unreachable(uint32_t dst_ip, const uint8_t *original_ip, size_t original_ihl,
@@ -492,7 +493,14 @@ static void handle_icmp(const struct net_rx_header *h, const uint8_t *icmp) {
   }
 }
 
+bool net_send_ethernet(const void *frame, uint32_t len) {
+  if (!virtio_net_send_frame(frame, len)) return false;
+  packet_deliver(NULL, 2, frame, len, true, NULL);
+  return true;
+}
 void net_receive_ethernet(const uint8_t *frame, size_t len) {
+  if (len >= ETH_HEADER_LEN && (mac_is_for_us(frame) || (frame[0] & 1)))
+    packet_deliver(NULL, 2, frame, len, false, NULL);
   if (len >= 14 && frame[12] == 0x86 && frame[13] == 0xdd) {
     ipv6_receive(frame, len);
     return;

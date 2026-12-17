@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/bpf.h>
+#include <linux/if_packet.h>
 #include <linux/inet_diag.h>
 #include <linux/landlock.h>
 #include <linux/perf_event.h>
@@ -382,6 +383,31 @@ static int pidfds(void) {
   return ok;
 }
 
+static int link_sockets(void) {
+  uint16_t protocol = htons(0x88b5);
+  int cooked = socket(AF_PACKET, SOCK_DGRAM | SOCK_NONBLOCK, protocol);
+  int raw = socket(AF_PACKET, SOCK_RAW | SOCK_NONBLOCK, protocol);
+  struct sockaddr_ll lo = {.sll_family = AF_PACKET, .sll_ifindex = 1, .sll_protocol = protocol, .sll_halen = 6},
+                     src = {0};
+  socklen_t len = sizeof(src);
+  struct pollfd p = {.fd = raw, .events = POLLIN};
+  unsigned char frame[32];
+  int ok = cooked >= 0 && raw >= 0 && !bind(raw, (void *)&lo, sizeof(lo)) && !bind(cooked, (void *)&lo, sizeof(lo)) &&
+           !getsockname(raw, (void *)&src, &len) && src.sll_ifindex == 1 && src.sll_protocol == protocol &&
+           sendto(cooked, "packet", 6, 0, (void *)&lo, sizeof(lo)) == 6 && poll(&p, 1, 0) == 1 &&
+           recvfrom(raw, frame, sizeof(frame), 0, (void *)&src, &len) == 20 && len == sizeof(src) &&
+           src.sll_hatype == 772 && frame[12] == 0x88 && frame[13] == 0xb5 && !memcmp(frame + 14, "packet", 6) &&
+           recv(cooked, frame, sizeof(frame), 0) == 6 && !memcmp(frame, "packet", 6);
+  if (cooked >= 0) close(cooked);
+  if (raw >= 0) close(raw);
+  pid_t child = fork();
+  if (!child) _exit(setuid(1000) || socket(AF_PACKET, SOCK_DGRAM, protocol) != -1 || errno != EPERM);
+  int status;
+  ok = ok && child > 0 && waitpid(child, &status, 0) == child && !status;
+  printf("[spore] link socket framing and permissions: %s (%d)\n", ok ? "PASS" : "FAIL", errno);
+  return ok;
+}
+
 static int inet6_loopback(void) {
   struct sockaddr_in6 sa = {.sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT}, name = {0};
   int udp = socket(AF_INET6, SOCK_DGRAM, 0), sender = socket(AF_INET6, SOCK_DGRAM, 0), one = 1;
@@ -619,6 +645,6 @@ int integration_linux_interfaces(void) {
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return inet6_loopback() && restrict_files() && user_faults() && data_maps() && software_events() &&
+  return link_sockets() && inet6_loopback() && restrict_files() && user_faults() && data_maps() && software_events() &&
          process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }

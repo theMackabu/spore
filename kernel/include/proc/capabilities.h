@@ -14,6 +14,7 @@ enum linux_capability {
   CAP_SETUID = 7,
   CAP_SETPCAP = 8,
   CAP_NET_ADMIN = 12,
+  CAP_NET_RAW = 13,
   CAP_SYS_PTRACE = 19,
   CAP_SYS_CHROOT = 18,
   CAP_SYS_ADMIN = 21,

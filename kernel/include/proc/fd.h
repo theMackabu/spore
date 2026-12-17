@@ -4,6 +4,7 @@
 #include "fs/notify.h"
 #include "fs/vfs.h"
 #include "io_uring/ring.h"
+#include "net/link.h"
 #include "net/route.h"
 #include "net/unix.h"
 #include "proc/limits.h"
@@ -92,6 +93,8 @@ struct open_file {
       bool inet6, v6only;
       uint8_t socket_proto;
       uint8_t route_type, route_protocol;
+      struct link_address packet_address;
+      uint8_t packet_type;
       bool route_ext_ack;
       struct diag_dump diag;
       uint32_t route_pid;

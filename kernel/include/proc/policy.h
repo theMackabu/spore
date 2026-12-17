@@ -32,3 +32,4 @@ int cell_apply_policy(const char *manifest);
 bool cell_map_add_allowed(uint64_t start, uint64_t end, bool replace_existing);
 bool cell_map_resize_allowed(uint64_t old_start, uint64_t old_end, uint64_t new_start, uint64_t new_end,
                              bool replace_new);
+bool cell_egress_restricted(void);

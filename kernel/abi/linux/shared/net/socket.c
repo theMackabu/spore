@@ -109,6 +109,7 @@ static int finish_socket_fd(int fd, uint64_t type) {
 int64_t sys_socket(uint64_t domain, uint64_t type, uint64_t protocol) {
   uint64_t base_type = type & 0xf;
   if ((type & ~(uint64_t)(0xf | O_NONBLOCK | O_CLOEXEC)) != 0) { return -(int64_t)EINVAL; }
+  if (domain == PACKET_FAMILY) return finish_socket_fd(packet_open(base_type, protocol), type);
   if (domain == ROUTE_FAMILY) {
     if ((base_type != 3 && base_type != SOCK_DGRAM) || (protocol && protocol != NETLINK_SOCK_DIAG)) {
       return -EPROTONOSUPPORT;
@@ -157,6 +158,13 @@ int64_t sys_bind(uint64_t fd, uint64_t addr, uint64_t len) {
   uint16_t family = 0;
   if (!copy_sockaddr_family(addr, len, &family)) { return -(int64_t)EINVAL; }
   struct open_file *file = cell_fd_file(fd);
+  if (file && file->type == OPEN_SOCKET && file->socket_proto == PACKET_PROTOCOL) {
+    struct link_address sa;
+    if (len < sizeof(sa)) return -EINVAL;
+    if (!syscall_user_readable(addr, sizeof(sa)) || !vmm_copy_from_user(syscall_active_as(), &sa, addr, sizeof(sa)))
+      return -EFAULT;
+    return packet_bind(file, sa);
+  }
   if (file && file->type == OPEN_SOCKET && file->socket_proto == ROUTE_PROTOCOL) {
     struct route_address sa;
     if (len < sizeof(sa) || !syscall_user_readable(addr, sizeof(sa)) ||
@@ -256,6 +264,14 @@ int64_t sys_accept4(struct trap_frame *frame, uint64_t fd, uint64_t addr, uint64
 int64_t linux_send_datagram(int fd, const void *buf, size_t len, uint64_t addr, uint64_t addrlen) {
   struct open_file *file = cell_fd_file(fd);
   if (!file || file->type != OPEN_SOCKET) { return -EBADF; }
+  if (file->socket_proto == PACKET_PROTOCOL) {
+    struct link_address sa;
+    if (!addr) return packet_send(file, NULL, buf, len);
+    if (addrlen < sizeof(sa)) return -EINVAL;
+    if (!syscall_user_readable(addr, sizeof(sa)) || !vmm_copy_from_user(syscall_active_as(), &sa, addr, sizeof(sa)))
+      return -EFAULT;
+    return packet_send(file, &sa, buf, len);
+  }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL && addr) {
     char path[CELL_PATH_MAX];
     struct unix_name name;
@@ -324,6 +340,16 @@ int64_t sys_socket_name(uint64_t fd, uint64_t addr, uint64_t addrlen, bool peer)
     }
     if (!name) { return -ENOTCONN; }
     return unix_copy_name(cell_current_domain_internal(), name, addr, addrlen) ? 0 : -EFAULT;
+  }
+  if (file->type == OPEN_SOCKET && file->socket_proto == PACKET_PROTOCOL) {
+    if (peer) return -ENOTCONN;
+    uint32_t n, actual = sizeof(file->packet_address);
+    if (!vmm_copy_from_user(syscall_active_as(), &n, addrlen, 4)) return -EFAULT;
+    if (n > actual) n = actual;
+    return syscall_user_writable(addr, n) && vmm_copy_to_user(syscall_active_as(), addr, &file->packet_address, n) &&
+               vmm_copy_to_user(syscall_active_as(), addrlen, &actual, 4)
+             ? 0
+             : -EFAULT;
   }
   if (file->type == OPEN_SOCKET && file->socket_proto == ROUTE_PROTOCOL) {
     struct route_address nl = {.family = ROUTE_FAMILY, .port = peer ? 0 : file->route_pid};

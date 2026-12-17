@@ -1,6 +1,7 @@
 #include "ipv6.h"
 #include "drivers/virtio_net.h"
 #include "lib/mem.h"
+#include "net/link.h"
 #include "net/net.h"
 #include "net/socket.h"
 #include "proc/accounting.h"
@@ -68,7 +69,7 @@ static void discovery(const uint8_t *target, const uint8_t *dest, const uint8_t 
   m[25] = 1;
   kmemcpy(m + 26, net_local_mac, 6);
   put16(m + 2, checksum(frame + ETH));
-  virtio_net_send_frame(frame, sizeof(frame));
+  net_send_ethernet(frame, sizeof(frame));
 }
 static void learn(const uint8_t *address, const uint8_t *mac) {
   if (mac[0] & 1) return;
@@ -89,7 +90,7 @@ static void learn(const uint8_t *address, const uint8_t *mac) {
     unsigned len = p->len;
     p->len = 0;
     queued--;
-    virtio_net_send_frame(p->frame, len);
+    net_send_ethernet(p->frame, len);
   }
 }
 void ipv6_init(void) {
@@ -135,7 +136,7 @@ bool ipv6_send(net_ip_t dst, uint8_t proto, uint8_t ttl, uint8_t tos, const uint
     struct neighbor *n = &neighbors[i];
     if (n->expires > now && !kmemcmp(n->addr, target, 16)) {
       kmemcpy(frame, n->mac, 6);
-      return virtio_net_send_frame(frame, total);
+      return net_send_ethernet(frame, total);
     }
   }
   struct pending *free = NULL;

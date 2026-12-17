@@ -15,7 +15,7 @@ enum {
   CELL_TCP_RX_CAP = 262144,
   CELL_TCP_TX_CAP = 1460,
   CELL_TCP_TX_QUEUE_CAP = 128,
-  CELL_DGRAM_RX_CAP = 1472,
+  CELL_DGRAM_RX_CAP = 1514,
 };
 
 struct cell_peer_cred {

@@ -167,6 +167,11 @@ bool cell_fd_socket_info(int fd, int32_t *type, int32_t *proto) {
     return true;
   }
   if (file->type != OPEN_SOCKET) { return false; }
+  if (file->socket_proto == PACKET_PROTOCOL) {
+    if (type) *type = file->packet_type;
+    if (proto) *proto = file->packet_address.protocol;
+    return true;
+  }
   if (type != NULL) {
     *type = file->socket_proto == ROUTE_PROTOCOL ? file->route_type
             : file->socket_proto == IPPROTO_TCP  ? SOCK_STREAM
@@ -486,6 +491,7 @@ void cell_socket_release_file(struct open_file *file) {
   if (file == NULL || file->type != OPEN_SOCKET) { return; }
   if (file->socket_proto == IPPROTO_TCP) { tcp_release_file(file); }
   if (file->socket_proto == IPPROTO_UDP || file->socket_proto == IPPROTO_ICMP) { udp_release_file(file); }
+  if (file->socket_proto == PACKET_PROTOCOL) packet_close(file);
   if (file->socket_proto == ROUTE_PROTOCOL) { route_close(file); }
   if (file->socket_proto == UNIX_DGRAM_PROTOCOL) { unix_dgram_close(file); }
   netns_release(file->net_ns);

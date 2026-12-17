@@ -76,7 +76,10 @@ struct socket_datagram {
   net_ip_t ip;
   uint16_t port, len;
   uint8_t ttl;
-  struct unix_name unix_name;
+  union {
+    struct unix_name unix_name;
+    struct link_address link;
+  };
   uint8_t data[CELL_DGRAM_RX_CAP];
 };
 
