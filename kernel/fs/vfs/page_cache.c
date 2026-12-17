@@ -92,6 +92,10 @@ static struct vfs_page_cache_entry *page_cache_find(const struct vfs_node *node,
   return NULL;
 }
 
+bool vfs_page_cached(const struct vfs_node *node, uint64_t off) {
+  return page_cache_find(node, off) != NULL;
+}
+
 static void link_entry(struct vfs_page_cache_entry *entry) {
   size_t bucket = page_bucket(entry->ino, entry->dev_id, entry->off);
   entry->hash_next = pages[bucket];

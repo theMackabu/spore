@@ -173,6 +173,35 @@ int64_t sys_msync(uint64_t addr, uint64_t len, uint64_t flags) {
   return cell_sync_shared_vmas(addr, align_up(addr + len, PAGE_SIZE), (flags & MS_SYNC) != 0);
 }
 
+int64_t sys_mincore(uint64_t addr, uint64_t len, uint64_t vec) {
+  if (addr % PAGE_SIZE) { return -EINVAL; }
+  if (addr >= USER_VA_LIMIT || len > USER_VA_LIMIT - addr) { return -ENOMEM; }
+  uint64_t end = addr + align_up(len, PAGE_SIZE);
+  const struct vma_list *list = cell_domain_vmas_const(cell_current_domain_internal());
+  struct user_address_space *as = syscall_active_as();
+  uint8_t bits[256];
+  while (addr < end) {
+    const struct vma *v = vma_lookup(list, addr);
+    if (!v) { return -ENOMEM; }
+    uint64_t limit = v->end < end ? v->end : end;
+    // Do not disclose cache state for files belonging to other users.
+    bool hide = v->type == VMA_FILE && v->file_node.uid != cell_current_fsuid();
+    size_t n = 0;
+    while (addr < limit && n < sizeof(bits)) {
+      bool present = hide || vmm_is_mapped(as, addr);
+      if (!present && v->type == VMA_FILE && addr >= v->file_start && addr - v->file_start < v->file_size) {
+        uint64_t off = v->file_offset + (addr - v->file_start);
+        present = vfs_page_cached(&v->file_node, align_down(off, PAGE_SIZE));
+      }
+      bits[n++] = present;
+      addr += PAGE_SIZE;
+    }
+    if (!syscall_user_writable(vec, n) || !vmm_copy_to_user(as, vec, bits, n)) { return -EFAULT; }
+    vec += n;
+  }
+  return 0;
+}
+
 int64_t sys_madvise(uint64_t addr, uint64_t len, uint64_t advice) {
   if (addr & (PAGE_SIZE - 1)) { return -EINVAL; }
   if (!len) { return 0; }

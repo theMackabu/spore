@@ -403,11 +403,15 @@ static int mapping_ranges(void) {
   char *p = mmap(NULL, 3 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   if (p == MAP_FAILED) { return 0; }
   p[0] = 'A';
-  int ok = munmap(p + 1, page) == -1 && errno == EINVAL && syscall(SYS_mprotect, p + 1, page, PROT_READ) == -1 &&
-           errno == EINVAL && madvise(p + 1, page, MADV_DONTNEED) == -1 && errno == EINVAL && p[0] == 'A';
+  unsigned char vec[3] = {0xff, 0xff, 0xff};
+  int ok = mincore(p, page + 1, vec) == 0 && vec[0] == 1 && vec[1] == 0 && vec[2] == 0xff &&
+           mincore(p + 1, page, vec) == -1 && errno == EINVAL && munmap(p + 1, page) == -1 && errno == EINVAL &&
+           syscall(SYS_mprotect, p + 1, page, PROT_READ) == -1 && errno == EINVAL &&
+           madvise(p + 1, page, MADV_DONTNEED) == -1 && errno == EINVAL && p[0] == 'A';
   ok = ok && munmap(p + page, page) == 0 && mprotect(p, 3 * page, PROT_READ) == -1 && errno == ENOMEM &&
        msync(p, 3 * page, MS_SYNC) == -1 && errno == ENOMEM;
-  ok = ok && madvise(p, page, MADV_DONTNEED) == 0 && p[0] == 0;
+  ok = ok && mincore(p, 3 * page, vec) == -1 && errno == ENOMEM && madvise(p, page, MADV_DONTNEED) == 0 &&
+       mincore(p, page, vec) == 0 && !vec[0] && p[0] == 0;
   munmap(p, 3 * page);
   printf("[spore] mapping ranges and discard: %s\n", ok ? "PASS" : "FAIL");
   return ok;

@@ -231,6 +231,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_CLOSE_RANGE] = &&l_close_range,
     [SYS_FACCESSAT2] = &&l_faccessat2,
     [SYS_EPOLL_PWAIT2] = &&l_epoll_pwait2,
+    [SYS_MINCORE] = &&l_mincore,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -662,6 +663,8 @@ l_uring_register:
   return sys_io_uring_register(a0, a1, a2, a3);
 l_epoll_pwait2:
   return sys_epoll_pwait(f, a0, a1, a2, a3, a4, a5, true);
+l_mincore:
+  return sys_mincore(a0, a1, a2);
 l_enosys:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;
