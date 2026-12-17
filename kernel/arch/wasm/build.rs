@@ -29,6 +29,7 @@ fn main() {
     cc.files(spore_build::kernel_runtime_sources(kernel));
     for file in [
         "abi/linux/aarch64/syscall.c",
+        "abi/linux/aarch64/trace.c",
         "abi/freebsd/dispatch.c",
         "abi/freebsd/aarch64/syscall.c",
         "init/process.c",

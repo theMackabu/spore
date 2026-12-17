@@ -4,6 +4,7 @@
 #include "proc/accounting.h"
 #include "proc/capabilities.h"
 #include "proc/limits.h"
+#include "proc/trace.h"
 
 #include <stdbool.h>
 #include <stddef.h>
@@ -41,6 +42,7 @@ enum wait_reason {
   WAIT_SIGWAIT,
   WAIT_URING,
   WAIT_KMSG,
+  WAIT_TRACE,
   WAIT_REASON_COUNT,
 };
 
@@ -119,6 +121,7 @@ struct thread {
   struct trap_frame tf;
   struct arch_thread_context context;
   struct thread_wait wait;
+  struct trace_state trace;
   struct linux_caps capabilities;
   bool no_new_privs;
   uint64_t signal_mask;

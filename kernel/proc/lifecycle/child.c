@@ -55,9 +55,34 @@ static int wait_result(struct domain *parent, int pid, uint64_t status_addr, uin
     struct domain *child = cell_domain_slot(i);
     if (!matches(child, parent, pid)) { continue; }
     if (child->zombie) { return reap(parent, child, status_addr, usage_addr); }
+    struct thread *leader = cell_find_thread(child->id);
+    if (leader && leader->trace.parent == parent->id && leader->trace.status) {
+      uint32_t status = leader->trace.status;
+      if (status_addr && (!cell_domain_ensure_user_range(parent, status_addr, sizeof(status), VMM_ACCESS_WRITE) ||
+                          !vmm_copy_to_user(cell_domain_as(parent), status_addr, &status, sizeof(status)))) {
+        return -EFAULT;
+      }
+      leader->trace.status = 0;
+      return pidns_local(pidns_active(parent), child->id);
+    }
     result = 0;
   }
   return result;
+}
+
+void cell_wake_child_waiters(int parent_id) {
+  size_t cursor = 0;
+  struct thread *thread;
+  while ((thread = cell_next_waiter(WAIT_CHILD, &cursor))) {
+    if (thread->domain->id != parent_id || thread->wait.child_servicing) { continue; }
+    thread->wait.child_servicing = true;
+    int result = wait_result(thread->domain, thread->wait.target, thread->wait.child_status, thread->wait.child_usage);
+    thread->wait.child_servicing = false;
+    if (result) {
+      cell_finish_wait(thread, result);
+      smp_notify();
+    }
+  }
 }
 
 void cell_wake_parent_of(struct domain *child) {
@@ -74,18 +99,7 @@ void cell_wake_parent_of(struct domain *child) {
                                   .si_code = child->term_signal ? 2 : 1,
                                   .sender = {pidns_local(pidns_active(parent), child->id), child->uid},
                                   .child_status = child->term_signal ? child->term_signal : child->exit_status & 255};
-  size_t cursor = 0;
-  struct thread *thread;
-  while ((thread = cell_next_waiter(WAIT_CHILD, &cursor))) {
-    if (thread->domain->id != parent_id || thread->wait.child_servicing) { continue; }
-    thread->wait.child_servicing = true;
-    int result = wait_result(thread->domain, thread->wait.target, thread->wait.child_status, thread->wait.child_usage);
-    thread->wait.child_servicing = false;
-    if (result) {
-      cell_finish_wait(thread, result);
-      smp_notify();
-    }
-  }
+  cell_wake_child_waiters(parent_id);
   if (signal && parent && !parent->zombie) {
     info.sender.uid = userns_visible(parent->user_ns, false, info.sender.uid);
     if (signal == 17) {

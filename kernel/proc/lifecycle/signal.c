@@ -162,7 +162,7 @@ static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) 
     return true;
   }
   if (action->handler == 1) { return true; }
-  if (thread_requires_deferred_signal_frame(thread)) {
+  if (thread->wait.reason == WAIT_TRACE || thread_requires_deferred_signal_frame(thread)) {
     queue_signal_to_thread(thread, signal);
     return false;
   }
@@ -310,6 +310,12 @@ void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor
       cell_reap_namespace_orphan(child);
       continue;
     }
+#ifndef SPORE_NATIVE_PORT
+    if (!survivor_tid) {
+      struct thread *leader = cell_find_thread(child->id);
+      if (leader && leader->trace.parent == parent->id) { trace_forget(leader); }
+    }
+#endif
     child->parent_id = adopt_pid;
     child->parent_tid = adopt_tid;
     if (!survivor_tid) { child->exit_signal = SIGCHLD; }

@@ -33,6 +33,7 @@
 #include "proc/signalfd.h"
 #include "proc/snapshot.h"
 #include "proc/thread.h"
+#include "proc/trace.h"
 #include "proc/user_namespace.h"
 #include "proc/uts.h"
 
@@ -175,6 +176,9 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_SETRLIMIT] = &&l_setrlimit,
     [SYS_GETRUSAGE] = &&l_getrusage,
     [SYS_UMASK] = &&l_umask,
+#ifndef SPORE_NATIVE_PORT
+    [SYS_PTRACE] = &&l_ptrace,
+#endif
     [SYS_PRCTL] = &&l_prctl,
     [SYS_GETTIMEOFDAY] = &&l_gettimeofday,
     [SYS_GETPID] = &&l_getpid,
@@ -573,6 +577,10 @@ l_sethostname:
   return sys_set_uts_name(true, a0, a1);
 l_umask:
   return cell_set_umask(a0);
+#ifndef SPORE_NATIVE_PORT
+l_ptrace:
+  return trace_request(a0, (int)a1, a2, a3);
+#endif
 l_prctl:
   return sys_prctl(a0, a1, a2, a3, a4);
 l_chroot:

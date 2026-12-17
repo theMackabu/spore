@@ -12,6 +12,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/ptrace.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
@@ -179,6 +180,20 @@ static int exec_unlinked_alias(void) {
   return child > 0 && waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 42;
 }
 
+static int trace_child(void) {
+  pid_t pid = fork();
+  if (pid < 0) { return 0; }
+  if (!pid) {
+    if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) || raise(SIGSTOP)) { _exit(1); }
+    _exit(42);
+  }
+  int status;
+  if (waitpid(pid, &status, 0) != pid || !WIFSTOPPED(status) || WSTOPSIG(status) != SIGSTOP) { return 0; }
+  int ok = ptrace(PTRACE_ATTACH, pid, NULL, NULL) < 0 && ptrace(PTRACE_DETACH, pid, NULL, NULL) == 0;
+  if (!ok) { kill(pid, SIGKILL); }
+  return waitpid(pid, &status, 0) == pid && ok && WIFEXITED(status) && WEXITSTATUS(status) == 42;
+}
+
 int integration_exec_demo(void) {
   pid_t pid = fork();
   if (pid < 0) { return 0; }
@@ -190,7 +205,7 @@ int integration_exec_demo(void) {
   }
   int status = 0;
   pid_t got = waitpid(pid, &status, 0);
-  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias();
+  int ok = got == pid && WIFEXITED(status) && WEXITSTATUS(status) == 42 && exec_unlinked_alias() && trace_child();
   printf("[spore] execve demo: child exit 42: %s\n", ok ? "PASS" : "FAIL");
   return ok;
 }

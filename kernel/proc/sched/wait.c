@@ -83,6 +83,9 @@ void cell_finish_wait(struct thread *thread, int64_t result) {
     trap_set_result(&thread->tf, (uint64_t)result);
   }
   cell_resume_wait(thread);
+#ifndef SPORE_NATIVE_PORT
+  if (thread->trace.syscalls) { trace_after_wait(thread); }
+#endif
 }
 
 int cell_block_current(struct trap_frame *frame, struct thread_wait wait) {

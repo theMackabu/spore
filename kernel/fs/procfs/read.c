@@ -121,6 +121,8 @@ static const char *wait_reason_text(enum wait_reason reason) {
     return "signalfd";
   case WAIT_EVENTFD:
     return "eventfd";
+  case WAIT_TRACE:
+    return "ptrace";
   case WAIT_KMSG:
     return "kmsg";
   case WAIT_URING:
@@ -246,9 +248,11 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   }
   proc_append_str(dst, cap, &len, "\nState:\t");
   enum thread_state state = task->thread ? task->thread->state : cell_domain_state(domain);
-  proc_append_char(dst, cap, &len, proc_state_char(state));
+  const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
+  bool stopped = thread && thread->wait.reason == WAIT_TRACE;
+  proc_append_char(dst, cap, &len, stopped ? 't' : proc_state_char(state));
   proc_append_str(dst, cap, &len, " (");
-  proc_append_str(dst, cap, &len, state == THREAD_BLOCKED ? "sleeping" : thread_state_text(state));
+  proc_append_str(dst, cap, &len, stopped ? "tracing stop" : state == THREAD_BLOCKED ? "sleeping" : thread_state_text(state));
   proc_append_str(dst, cap, &len, ")\nTgid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->id));
   proc_append_str(dst, cap, &len, "\nPid:\t");
@@ -257,7 +261,8 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
   proc_append_u64(dst, cap, &len, domain->refcount);
   proc_append_str(dst, cap, &len, "\nPPid:\t");
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->parent_id));
-  const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
+  proc_append_str(dst, cap, &len, "\nTracerPid:\t");
+  proc_append_u64(dst, cap, &len, thread && thread->trace.parent ? pidns_local(task->view, thread->trace.parent) : 0);
   struct user_namespace *view = cell_current_domain_internal()->user_ns;
   proc_append_str(dst, cap, &len, "\nUid:\t");
   proc_append_u64(dst, cap, &len, userns_visible(view, false, domain->uid));
@@ -334,7 +339,9 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   proc_append_str(dst, cap, &len, " (");
   proc_append_str(dst, cap, &len, task_name(task));
   proc_append_str(dst, cap, &len, ") ");
-  proc_append_char(dst, cap, &len, proc_state_char(task->thread ? task->thread->state : cell_domain_state(domain)));
+  const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
+  enum thread_state state = task->thread ? task->thread->state : cell_domain_state(domain);
+  proc_append_char(dst, cap, &len, thread && thread->wait.reason == WAIT_TRACE ? 't' : proc_state_char(state));
   proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->parent_id));
   proc_append_char(dst, cap, &len, ' ');
