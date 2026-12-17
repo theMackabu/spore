@@ -7,13 +7,13 @@
 #include "proc/limits.h"
 
 bool vfs_path_needs_walk(const char *s, size_t len) {
-  // Boot symlinks under /dev must not disable the fast path for unrelated lookups.
+  // Standard descriptor and compatibility links cross filesystem boundaries.
+  // Check components here so relative lookups use the same walk as absolute ones.
   for (size_t i = 0; i + 3 <= len; ++i) {
-    if (s[i] == 'd' && (!i || s[i - 1] == '/') && !kmemcmp(s + i, "dev", 3) && (i + 3 == len || s[i + 3] == '/')) {
-      return true;
-    }
-    if (i + 4 > len) { break; }
-    if (s[i] == 'p' && (!i || s[i - 1] == '/') && !kmemcmp(s + i, "proc", 4) && (i + 4 == len || s[i + 4] == '/')) {
+    if (i && s[i - 1] != '/') { continue; }
+    if ((i + 3 == len || s[i + 3] == '/') && (!kmemcmp(s + i, "dev", 3) || !kmemcmp(s + i, "run", 3))) { return true; }
+    if (i + 4 <= len && (i + 4 == len || s[i + 4] == '/') &&
+        (!kmemcmp(s + i, "proc", 4) || !kmemcmp(s + i, "mtab", 4))) {
       return true;
     }
   }

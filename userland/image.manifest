@@ -13,6 +13,8 @@ dir /run/mycelium
 dir /var/cache/apk
 dir /var/log
 dir /var/lib/mycelium
+symlink /run /var/run
+symlink /proc/self/mounts /etc/mtab
 dir /etc/update-motd.d
 dir /etc/apk
 dir /etc/apk/keys
