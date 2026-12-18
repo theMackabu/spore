@@ -76,6 +76,7 @@ struct open_file {
     struct {
       struct pipe_obj *pipe;
       char uuid[38];
+      struct proc_page *proc_snapshot;
       bool name_unlinked, name_unresolved, open_notified;
       uint8_t read_advice;
       struct vfs_entry_name notify_name;

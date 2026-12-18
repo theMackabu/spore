@@ -13,6 +13,7 @@
 #include "lib/mem.h"
 #include "lib/random.h"
 #include "mm/pmm.h"
+#include "mm/table.h"
 #include "proc/accounting.h"
 #include "proc/domain.h"
 #include "proc/fd.h"
@@ -46,7 +47,49 @@ void proc_set_cmdline(const char *args, const char *init_path) {
   proc_append_char(boot_cmdline, sizeof(boot_cmdline), &boot_cmdline_len, '\n');
 }
 
+// One generated sequence per open file description. Readers sharing an
+// offset (dup or fork) must also share the bytes that defined that offset.
+struct proc_page {
+  struct proc_page *next;
+  size_t used;
+  char data[PAGE_SIZE - sizeof(struct proc_page *) - sizeof(size_t)];
+};
+struct proc_capture {
+  struct proc_page *tail;
+  bool failed;
+};
+
+void proc_discard_snapshot(struct open_file *file) {
+  while (file->proc_snapshot) {
+    struct proc_page *page = file->proc_snapshot;
+    file->proc_snapshot = page->next;
+    table_free(page, 1, sizeof(*page));
+  }
+}
+
+static int64_t append_snapshot(struct proc_capture *capture, const char *data, size_t len) {
+  size_t done = 0;
+  while (done < len) {
+    struct proc_page *p = capture->tail;
+    if (p->used == sizeof(p->data)) {
+      p->next = table_alloc(1, sizeof(*p));
+      if (!p->next) {
+        capture->failed = true;
+        return -12;
+      }
+      capture->tail = p = p->next;
+    }
+    size_t n = sizeof(p->data) - p->used;
+    if (n > len - done) n = len - done;
+    kmemcpy(p->data + p->used, data + done, n);
+    p->used += n;
+    done += n;
+  }
+  return done;
+}
+
 int64_t read_text_device(const struct proc_read *out, const char *text, size_t text_len) {
+  if (out->capture) return append_snapshot(out->capture, text, text_len);
   if (out->offset >= text_len) { return 0; }
   size_t chunk = text_len - out->offset;
   if (chunk > out->len) { chunk = out->len; }
@@ -695,10 +738,9 @@ static int64_t read_generated_pid_device(struct open_file *file, const struct pr
   return read_text_device(out, text, text_len);
 }
 
-int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, uint64_t buf, uint64_t len,
-                                uint64_t offset) {
-  if (file->node.backend == VFS_PROC && !pidns_self_view(file->node.proc.pid)) { return -2; }
-  struct proc_read out = {.domain = domain, .buf = buf, .len = len, .offset = offset};
+static int64_t generate(struct open_file *file, struct proc_read out) {
+  struct domain *domain = out.domain;
+  uint64_t offset = out.offset, len = out.len;
   switch (file->node.device) {
   case RAMFS_DEV_PROCINFO:
     return read_procinfo(out);
@@ -922,4 +964,52 @@ int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, u
   default:
     return -22;
   }
+}
+
+int64_t cell_procfs_read_device(struct open_file *file, struct domain *domain, uint64_t buf, uint64_t len,
+                                uint64_t offset) {
+  if (file->node.backend == VFS_PROC && !pidns_self_view(file->node.proc.pid)) return -2;
+  struct proc_read out = {.domain = domain, .buf = buf, .len = len, .offset = offset};
+  switch (file->node.device) {
+  case RAMFS_DEV_PROC_PID_FDINFO:
+    if (!vfs_proc_node_live(&file->node)) return -13;
+    break;
+  case RAMFS_DEV_PROC_PID_IO:
+  case RAMFS_DEV_PROC_PID_MAPS:
+  case RAMFS_DEV_PROC_PID_SMAPS:
+  case RAMFS_DEV_PROC_PID_ROLLUP:
+    if (!vfs_proc_may_inspect(cell_find_domain(file->node.proc.pid))) return -13;
+    break;
+  // Live streams, raw process memory and immutable strings already have
+  // their own offset semantics. UUID regenerates on a read at offset zero.
+  case RAMFS_DEV_KMSG:
+  case RAMFS_DEV_UUID:
+  case RAMFS_DEV_KALLSYMS:
+  case RAMFS_DEV_VERSION:
+  case RAMFS_DEV_CMDLINE:
+  case RAMFS_DEV_OSRELEASE:
+  case RAMFS_DEV_PROC_PID_ENVIRON:
+  case RAMFS_DEV_PROC_PID_AUXV:
+  case RAMFS_DEV_PROC_PID_CMDLINE:
+  case RAMFS_DEV_PROC_UID_MAP:
+  case RAMFS_DEV_PROC_GID_MAP:
+  case RAMFS_DEV_PROC_SETGROUPS:
+    return generate(file, out);
+  default:
+    break;
+  }
+  if (!len) return 0;
+  if (!file->proc_snapshot) {
+    struct proc_capture capture = {.tail = table_alloc(1, sizeof(struct proc_page))};
+    if (!capture.tail) return -12;
+    file->proc_snapshot = capture.tail;
+    int64_t rc = generate(file, (struct proc_read){.domain = domain, .capture = &capture, .len = UINT64_MAX});
+    if (rc < 0 || capture.failed) {
+      proc_discard_snapshot(file);
+      return rc < 0 ? rc : -12;
+    }
+  }
+  for (const struct proc_page *p = file->proc_snapshot; p && out.len; p = p->next)
+    proc_emit(&out, p->data, p->used);
+  return out.copied;
 }

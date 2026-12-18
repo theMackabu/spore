@@ -6,6 +6,7 @@ struct domain;
 
 struct proc_read {
   struct domain *domain;
+  struct proc_capture *capture;
   uint64_t buf, len, offset;
   int64_t copied;
 };

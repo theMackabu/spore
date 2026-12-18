@@ -9,6 +9,11 @@ System-wide entries include `/proc/meminfo`, `/proc/cpuinfo`, `/proc/mounts` and
 `/proc/kmsg`. Programs such as `ps` and `htop` can inspect this state using ordinary file
 operations. [Proc formatting](../../kernel/fs/procfs/format.c) · [Boot entries](../../kernel/fs/ramfs/boot.c)
 
+Generated records such as `stat`, `status` and `maps` keep a snapshot from the
+first read through EOF. Duplicated descriptors share it. Seek back to byte zero
+or reopen the file for a new sample. Streams such as `kmsg` retain their own
+read behavior.
+
 ## Reading another process
 
 A worker's `comm` name belongs to that thread. The process directory shows the

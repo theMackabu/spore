@@ -6,6 +6,7 @@
 #include "record_lock.h"
 
 #include "fs/notify.h"
+#include "fs/procfs.h"
 #include "lib/kprintf.h"
 #include "lib/kstr.h"
 #include "lib/mem.h"
@@ -69,6 +70,7 @@ void cell_release_open_file(struct open_file *file) {
       socket_unregister(file);
     }
     if (file->type == OPEN_ANON) file->anon.ops->close(file->anon.state);
+    if (file->type == OPEN_VFS && file->proc_snapshot) { proc_discard_snapshot(file); }
     if (file->type == OPEN_PIDFD) { cell_pidfd_close(file); }
     if (file->type == OPEN_TIMERFD) { cell_timerfd_close(file); }
     if (file->type == OPEN_SIGNALFD) { cell_signalfd_close(); }
@@ -185,6 +187,7 @@ int64_t cell_fd_lseek(int fd, int64_t off, int whence) {
       file->node.device == RAMFS_DEV_RANDOM) {
     next = 0;
   }
+  if (!next && file->proc_snapshot) { proc_discard_snapshot(file); }
   file->offset = (uint64_t)next;
   return next;
 }

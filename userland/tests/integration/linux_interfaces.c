@@ -611,6 +611,27 @@ static int process_vectors(void) {
   return ok;
 }
 
+static int stable_record(const char *path) {
+  char original[32] = {0}, text[4096];
+  if (prctl(PR_GET_NAME, original) || prctl(PR_SET_NAME, "x")) return 0;
+  int fd = open(path, O_RDONLY), alias = dup(fd);
+  ssize_t n = read(fd, text, sizeof(text) - 1);
+  int ok = n > 0 && text[n - 1] == '\n' && !prctl(PR_SET_NAME, "longer-record") && read(alias, text, sizeof(text)) == 0;
+  if (lseek(alias, 0, SEEK_SET) || read(fd, text, 1) != 1 || prctl(PR_SET_NAME, "short")) ok = 0;
+  n = read(alias, text + 1, sizeof(text) - 2);
+  if (n > 0) text[n + 1] = 0;
+  ok = ok && n > 0 && strstr(text, "longer-record") && read(fd, text, 1) == 0;
+  if (lseek(fd, 0, SEEK_SET)) ok = 0;
+  n = read(fd, text, sizeof(text) - 1);
+  if (n > 0) text[n] = 0;
+  ok = ok && n > 0 && strstr(text, "short");
+  close(fd);
+  close(alias);
+  prctl(PR_SET_NAME, original);
+  printf("[spore] stable reads and rewind %s: %s\n", path, ok ? "PASS" : "FAIL");
+  return ok;
+}
+
 static int kernel_log(void) {
   char a[4096], b[4096];
   int reader = open("/dev/kmsg", O_RDONLY | O_NONBLOCK);
@@ -642,9 +663,11 @@ static int kernel_log(void) {
 }
 
 int integration_linux_interfaces(void) {
+  int records = stable_record("/proc/self/stat");
+  records &= stable_record("/proc/self/status");
   int a = clocks(), b = files(), c = sockets(), d = credentials();
   printf("[spore] Linux clocks, procfs and socket tables: %s (%d %d %d %d)\n", a && b && c && d ? "PASS" : "FAIL", a, b,
          c, d);
-  return link_sockets() && inet6_loopback() && restrict_files() && user_faults() && data_maps() && software_events() &&
-         process_vectors() && pidfds() && kernel_log() && a && b && c && d;
+  return records && link_sockets() && inet6_loopback() && restrict_files() && user_faults() && data_maps() &&
+         software_events() && process_vectors() && pidfds() && kernel_log() && a && b && c && d;
 }
