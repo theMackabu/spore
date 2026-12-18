@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/ptrace.h>
 #include <sys/resource.h>
@@ -803,4 +804,121 @@ static int child_usage_regression(void) {
 
 int integration_fork_suite(void) {
   return fork_latency_profile() && fork_pressure_regression() && child_usage_regression();
+}
+
+static void *spin_count(void *addr) {
+  volatile unsigned *value = addr;
+  for (;;)
+    ++*value;
+}
+
+static int stopped_child(pid_t pid, int sig, volatile unsigned *counter) {
+  siginfo_t si = {0};
+  int status = 0;
+  if (kill(pid, sig)) return 0;
+  for (int i = 0; i < 50 && !si.si_pid; i++) {
+    if (waitid(P_PID, pid, &si, WSTOPPED | WNOWAIT | WNOHANG)) return 0;
+    if (!si.si_pid) usleep(10000);
+  }
+  if (si.si_pid != pid || si.si_code != CLD_STOPPED || si.si_status != sig) return 0;
+  char path[64], state[2048];
+  snprintf(path, sizeof(path), "/proc/%d/status", pid);
+  int fd = open(path, O_RDONLY);
+  ssize_t n = read(fd, state, sizeof(state) - 1);
+  close(fd);
+  if (n <= 0) return 0;
+  state[n] = 0;
+  if (!strstr(state, "State:\tT (stopped)")) return 0;
+  unsigned frozen = counter[0], other = counter[1];
+  usleep(50000);
+  if (counter[0] != frozen || counter[1] != other || kill(pid, sig) ||
+      waitpid(pid, &status, WUNTRACED | WNOHANG) != pid || !WIFSTOPPED(status) || WSTOPSIG(status) != sig ||
+      waitpid(pid, &status, WUNTRACED | WNOHANG) != 0)
+    return 0;
+  if (kill(pid, SIGCONT) || waitid(P_PID, pid, &si, WCONTINUED | WNOWAIT | WNOHANG) || si.si_pid != pid ||
+      si.si_code != CLD_CONTINUED || si.si_status != SIGCONT || waitpid(pid, &status, WCONTINUED | WNOHANG) != pid ||
+      !WIFCONTINUED(status))
+    return 0;
+  for (int i = 0; i < 50 && (counter[0] == frozen || counter[1] == other); i++)
+    usleep(10000);
+  return counter[0] != frozen && counter[1] != other;
+}
+
+static int blocking_stop(void) {
+  pid_t child = fork();
+  if (!child) {
+    sigset_t mask;
+    sigemptyset(&mask);
+    sigaddset(&mask, SIGCONT);
+    sigaddset(&mask, SIGSTOP);
+    if (sigprocmask(SIG_BLOCK, &mask, NULL)) _exit(1);
+    usleep(30000);
+    if (raise(SIGSTOP)) _exit(2);
+    sigset_t pending;
+    _exit(sigpending(&pending) || !sigismember(&pending, SIGCONT));
+  }
+  if (child < 0) return 0;
+  siginfo_t info = {0};
+  int ok = !waitid(P_PID, child, &info, WSTOPPED) && info.si_pid == child && info.si_code == CLD_STOPPED &&
+           info.si_status == SIGSTOP;
+  int status;
+  if (kill(child, ok ? SIGCONT : SIGKILL)) ok = 0;
+  return waitpid(child, &status, 0) == child && !status && ok;
+}
+
+static int terminal_stop(void) {
+  int master = posix_openpt(O_RDWR | O_NOCTTY), ready[2];
+  if (master < 0 || grantpt(master) || unlockpt(master) || pipe(ready)) return 0;
+  pid_t child = fork();
+  if (!child) {
+    close(ready[0]);
+    signal(SIGTSTP, SIG_DFL);
+    int slave = open(ptsname(master), O_RDWR | O_NOCTTY);
+    struct termios term;
+    if (slave < 0 || setsid() < 0 || ioctl(slave, TIOCSCTTY, 0) || tcgetattr(slave, &term) || term.c_cc[VSUSP] != 26)
+      _exit(1);
+    term.c_cc[VSUSP] = 25;
+    if (tcsetattr(slave, TCSANOW, &term) || write(ready[1], "r", 1) != 1) _exit(2);
+    char ch;
+    _exit(read(slave, &ch, 1) != 1 || ch != 'x');
+  }
+  close(ready[1]);
+  int status;
+  char ch;
+  int ok = child > 0 && read(ready[0], &ch, 1) == 1 && write(master, "\031", 1) == 1 &&
+           waitpid(child, &status, WUNTRACED) == child && WIFSTOPPED(status) && WSTOPSIG(status) == SIGTSTP &&
+           write(master, "x", 1) == 1 && waitpid(child, &status, WNOHANG) == 0 && !kill(child, SIGCONT);
+  if (child > 0) {
+    if (!ok) kill(child, SIGKILL);
+    if (waitpid(child, &status, 0) != child || status) ok = 0;
+  }
+  close(ready[0]);
+  close(master);
+  return ok;
+}
+
+int integration_job_control(void) {
+  volatile unsigned *counter = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_ANONYMOUS | MAP_SHARED, -1, 0);
+  if (counter == MAP_FAILED) return 0;
+  pid_t pid = fork();
+  if (!pid) {
+    pthread_t worker;
+    signal(SIGTSTP, SIG_DFL);
+    if (pthread_create(&worker, NULL, spin_count, (void *)(counter + 1))) _exit(2);
+    spin_count((void *)counter);
+  }
+  if (pid < 0) return 0;
+  for (int i = 0; i < 50 && (!counter[0] || !counter[1]); i++)
+    usleep(10000);
+  int ok = counter[0] && counter[1] && stopped_child(pid, SIGSTOP, counter) && stopped_child(pid, SIGTSTP, counter);
+  int status;
+  kill(pid, SIGSTOP);
+  kill(pid, SIGKILL);
+  int reaped = waitpid(pid, &status, 0);
+  ok = ok && reaped == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL;
+  munmap((void *)counter, 4096);
+  int blocked = blocking_stop(), pty = terminal_stop();
+  printf("[spore] job control, blocking waitid and PTY suspend: %s (%d %d %d)\n",
+         ok && blocked && pty ? "PASS" : "FAIL", ok, blocked, pty);
+  return ok && blocked && pty;
 }

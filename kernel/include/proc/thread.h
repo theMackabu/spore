@@ -19,6 +19,7 @@ enum thread_state {
   THREAD_RUNNABLE,
   THREAD_BLOCKED,
   THREAD_ZOMBIE,
+  THREAD_STOPPED, // reported state, derived from the domain
 };
 
 enum wait_reason {

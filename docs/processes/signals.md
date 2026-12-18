@@ -16,3 +16,16 @@ discards the process's POSIX timers. [Timers](../../kernel/abi/linux/shared/time
 A foreground terminal interrupt and an unresolvable memory fault both reach this path.
 A fatal signal in the single-app profile goes back to the host as an [app result](../host/results.md).
 [Terminal input](../kernel/terminal.md) · [Page faults](../memory/faults.md)
+
+## Stopping and continuing jobs
+
+`SIGSTOP` suspends the whole process. The default action for `SIGTSTP`,
+`SIGTTIN` and `SIGTTOU` does the same. A stopped task shows state `T`
+in procfs. A ptrace stop still shows `t`. The scheduler preserves each
+thread's blocked operation and reports the stop when no CPU is executing
+the job. `SIGCONT` resumes it even when blocked or ignored.
+
+A parent can observe transitions with `waitpid` using `WUNTRACED` and
+`WCONTINUED`, or `waitid` using `WSTOPPED` and `WCONTINUED`. Passing
+`WNOWAIT` to `waitid` leaves the event available. `SA_NOCLDSTOP` suppresses
+the corresponding `SIGCHLD` notifications without suppressing wait results.

@@ -24,3 +24,6 @@ uint8_t cell_tty_erase_char(void);
 void cell_tty_set_erase_char(uint8_t ch);
 void cell_tty_signal_foreground(int signal, struct trap_frame *frame);
 void cell_wake_stdin(struct trap_frame *frame);
+
+uint8_t cell_tty_suspend_char(void);
+void cell_tty_set_suspend_char(uint8_t c);

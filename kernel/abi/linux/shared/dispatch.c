@@ -57,6 +57,7 @@ constexpr int64_t SYSCALL_SWITCHED = CELL_SWITCHED;
 static bool signal_delivers_to_current(int signal) {
   struct domain *d = cell_current_domain_internal();
   if (pidns_init_process(d) && signal > 0 && signal < 65 && d->signal_actions[signal].handler <= 1) { return false; }
+  if (signal == 19 && cell_current_thread_internal()->trace.parent) return false;
   return cell_user_signal_supported(signal);
 }
 
@@ -301,6 +302,7 @@ int64_t linux_dispatch(struct trap_frame *f, uint64_t nr, const uint64_t args[6]
     [SYS_LANDLOCK_CREATE_RULESET] = &&l_landlock_create_ruleset,
     [SYS_LANDLOCK_ADD_RULE] = &&l_landlock_add_rule,
     [SYS_LANDLOCK_RESTRICT_SELF] = &&l_landlock_restrict_self,
+    [SYS_RT_SIGPENDING] = &&l_rt_sigpending,
     [SYS_FCHMODAT2] = &&l_fchmodat2,
   };
   static const void *spore_dispatch[] = {
@@ -868,6 +870,8 @@ l_landlock_add_rule:
   return sys_landlock_add(a0, a1, a2, a3);
 l_landlock_restrict_self:
   return sys_landlock_restrict(a0, a1);
+l_rt_sigpending:
+  return sys_rt_sigpending(a0, a1);
 l_unknown:
   cell_note_unsupported_syscall(nr);
   return -(int64_t)ENOSYS;

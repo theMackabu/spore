@@ -14,6 +14,8 @@ struct vma_list;
 
 void cell_reparent_children(struct domain *parent, int exiting_tid, int survivor_tid);
 void cell_reap_namespace_orphan(struct domain *child);
+void cell_complete_group_stop(struct domain *d);
+void cell_continue_group(struct domain *d);
 void cell_wake_child_waiters(int parent_id);
 void cell_wake_parent_of(struct domain *child);
 void cell_exit_thread_current(int status, struct trap_frame *frame);

@@ -43,3 +43,4 @@ int sys_perf_event_open(uint64_t addr, int pid, int cpu, int group, uint64_t fla
 int sys_landlock_create(uint64_t addr, uint64_t size, unsigned flags);
 int sys_landlock_add(int fd, unsigned type, uint64_t addr, unsigned flags);
 int sys_landlock_restrict(int fd, unsigned flags);
+int sys_rt_sigpending(uint64_t addr, uint64_t size);

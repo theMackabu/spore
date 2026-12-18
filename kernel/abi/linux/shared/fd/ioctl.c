@@ -116,6 +116,7 @@ static void fill_termios(struct open_file *file, struct termios64 *tio) {
   tio->c_cc[4] = 4;
   tio->c_cc[5] = 0;
   tio->c_cc[6] = 1;
+  tio->c_cc[10] = file && file->type == OPEN_PTY ? cell_pty_suspend_char(file) : cell_tty_suspend_char();
 }
 
 static void apply_termios(struct open_file *file, const struct termios64 *tio, bool flush_input) {
@@ -123,10 +124,12 @@ static void apply_termios(struct open_file *file, const struct termios64 *tio, b
     cell_pty_set_oflag(file, tio->c_oflag);
     cell_pty_set_lflag(file, tio->c_lflag, flush_input);
     cell_pty_set_erase_char(file, tio->c_cc[2]);
+    cell_pty_set_suspend_char(file, tio->c_cc[10]);
   } else {
     cell_tty_set_oflag(tio->c_oflag);
     cell_tty_set_lflag(tio->c_lflag, flush_input);
     cell_tty_set_erase_char(tio->c_cc[2]);
+    cell_tty_set_suspend_char(tio->c_cc[10]);
   }
 }
 

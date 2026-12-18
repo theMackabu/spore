@@ -113,7 +113,7 @@ size_t proc_loadavg_text(char *dst, size_t cap) {
     struct thread *thread = cell_thread_slot(i);
     if (thread == NULL || thread->domain == NULL) { continue; }
     ++total;
-    if (thread->state == THREAD_RUNNABLE) { ++runnable; }
+    if (thread->state == THREAD_RUNNABLE && !thread->domain->stop_signal) { ++runnable; }
   }
   for (size_t i = 0; i < 3; ++i) {
     proc_append_u64(dst, cap, &len, avg[i] / 2048);
@@ -414,7 +414,7 @@ size_t proc_stat_text(char *dst, size_t cap) {
   uint64_t blocked = 0;
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *thread = cell_thread_slot(i);
-    if (thread != NULL && thread->state == THREAD_RUNNABLE) {
+    if (thread != NULL && thread->state == THREAD_RUNNABLE && !thread->domain->stop_signal) {
       ++running;
     } else if (thread != NULL && thread->state == THREAD_BLOCKED) {
       ++blocked;

@@ -37,3 +37,6 @@ int cell_pty_set_foreground_pgrp(struct open_file *file, int pgid);
 int64_t cell_pty_read_to_domain(struct domain *domain, struct open_file *file, uint64_t buf, uint64_t len);
 int64_t cell_pty_write_from_domain(struct domain *domain, struct open_file *file, uint64_t buf, uint64_t len);
 int cell_block_current_on_pty(int fd, uint64_t buf, uint64_t len, bool write, struct trap_frame *frame);
+
+uint8_t cell_pty_suspend_char(const struct open_file *file);
+void cell_pty_set_suspend_char(struct open_file *file, uint8_t c);

@@ -18,11 +18,13 @@ enum {
   TTY_ICANON = 0000002,
   TTY_ECHO = 0000010,
   SIGINT = 2,
+  SIGTSTP = 20,
 };
 
 static uint32_t tty_oflag = TTY_OPOST | TTY_ONLCR;
 static uint32_t tty_lflag = TTY_ISIG | TTY_ICANON | TTY_ECHO;
 static uint8_t tty_erase = 0x7f;
+static uint8_t tty_suspend = 26;
 static char tty_line[8192];
 static size_t tty_line_len;
 static size_t tty_line_cursor;
@@ -41,6 +43,7 @@ void cell_tty_reset(void) {
   tty_oflag = TTY_OPOST | TTY_ONLCR;
   tty_lflag = TTY_ISIG | TTY_ICANON | TTY_ECHO;
   tty_erase = 0x7f;
+  tty_suspend = 26;
   tty_line_len = 0;
   tty_line_cursor = 0;
   tty_ready_head = 0;
@@ -88,6 +91,13 @@ void cell_tty_set_oflag(uint32_t oflag) {
 
 uint32_t cell_tty_lflag(void) {
   return tty_lflag;
+}
+
+uint8_t cell_tty_suspend_char(void) {
+  return tty_suspend;
+}
+void cell_tty_set_suspend_char(uint8_t c) {
+  tty_suspend = c;
 }
 
 uint8_t cell_tty_erase_char(void) {
@@ -270,14 +280,14 @@ static bool tty_try_escape(void) {
 static void buffer_input(bool read_ahead) {
   char c;
   while ((read_ahead || tty_ready_len == 0) && tty_ready_len + tty_line_len < sizeof(tty_ready) && serial_getc(&c)) {
-    if (tty_isig() && c == 3) {
+    if (tty_isig() && (c == 3 || (tty_suspend && (uint8_t)c == tty_suspend))) {
       if (tty_echo()) {
         tty_putc('^');
-        tty_putc('C');
+        tty_putc(c ^ 0x40);
         tty_putc('\n');
       }
       tty_clear_pending_input();
-      tty_pending_signal = SIGINT;
+      tty_pending_signal = c == 3 ? SIGINT : SIGTSTP;
       break;
     }
     if (!tty_canonical()) {
@@ -298,7 +308,7 @@ static void buffer_input(bool read_ahead) {
     if (c == 3) {
       if (tty_echo()) {
         tty_putc('^');
-        tty_putc('C');
+        tty_putc(c ^ 0x40);
         tty_putc('\n');
       }
       tty_clear_pending_input();
@@ -394,8 +404,7 @@ void cell_wake_stdin(struct trap_frame *frame) {
   while ((thread = cell_next_waiter(WAIT_STDIN, &cursor))) {
     int64_t n = cell_tty_read_to_user(thread->domain, thread->wait.buf, thread->wait.len);
     if (n == -EINTR && cell_tty_pending_signal() != 0) {
-      int signal = cell_tty_take_pending_signal();
-      (void)cell_deliver_signal_to_thread(thread, signal);
+      cell_tty_signal_foreground(cell_tty_take_pending_signal(), frame);
       continue;
     }
     if (n <= 0) { continue; }

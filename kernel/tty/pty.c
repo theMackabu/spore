@@ -51,7 +51,7 @@ struct pty {
   int foreground_pgrp;
   uint32_t oflag;
   uint32_t lflag;
-  uint8_t erase;
+  uint8_t erase, suspend;
   struct pty_ring to_master;
   struct pty_ring to_slave;
 };
@@ -126,7 +126,21 @@ static int64_t ring_read_to_user(struct domain *domain, struct pty_ring *ring, u
   return (int64_t)got;
 }
 
-static int64_t ring_write_from_user(struct domain *domain, struct pty_ring *ring, uint64_t buf, uint64_t len) {
+static bool suspend_foreground(struct pty *pty) {
+  bool found = false;
+  for (size_t i = 0; i < cell_domain_slot_limit(); i++) {
+    struct domain *d = cell_domain_slot(i);
+    if (d && d->used && !d->zombie && d->controlling_tty == (int)(pty - ptys) + 1 &&
+        d->pgrp_id == pty->foreground_pgrp) {
+      cell_signal_domain(d, 20, NULL);
+      found = true;
+    }
+  }
+  return found;
+}
+
+static int64_t ring_write_from_user(struct domain *domain, struct pty *pty, struct pty_ring *ring, uint64_t buf,
+                                    uint64_t len) {
   uint64_t wrote = 0;
   while (wrote < len && ring_room(ring) != 0) {
     size_t index = (ring->head + ring->len) % PTY_BUF_CAP;
@@ -137,7 +151,15 @@ static int64_t ring_write_from_user(struct domain *domain, struct pty_ring *ring
     if (!vmm_copy_from_user(cell_domain_as(domain), ring_data(ring, index), buf + wrote, chunk)) {
       return wrote == 0 ? -EFAULT : (int64_t)wrote;
     }
-    ring->len += chunk;
+    if (ring == &pty->to_slave && (pty->lflag & TTY_ISIG) && pty->suspend) {
+      char *bytes = ring_data(ring, index);
+      size_t kept = 0;
+      for (size_t i = 0; i < chunk; i++) {
+        if ((uint8_t)bytes[i] == pty->suspend && suspend_foreground(pty)) continue;
+        bytes[kept++] = bytes[i];
+      }
+      ring->len += kept;
+    } else ring->len += chunk;
     wrote += chunk;
   }
   return (int64_t)wrote;
@@ -240,6 +262,7 @@ static int open_master(struct ramfs *instance, uint32_t flags, const char *path)
   ptys[id].oflag = TTY_OPOST | TTY_ONLCR;
   ptys[id].lflag = TTY_ISIG | TTY_ICANON | TTY_ECHO;
   ptys[id].erase = 0x7f;
+  ptys[id].suspend = 26;
   int fd = install_pty_fd(domain, id, true, flags, path);
   if (fd < 0) {
     if (instance) {
@@ -417,6 +440,15 @@ void cell_pty_set_lflag(struct open_file *file, uint32_t lflag, bool flush_input
   }
 }
 
+uint8_t cell_pty_suspend_char(const struct open_file *file) {
+  struct pty *pty = pty_for_file(file);
+  return pty ? pty->suspend : 0;
+}
+void cell_pty_set_suspend_char(struct open_file *file, uint8_t c) {
+  struct pty *pty = pty_for_file(file);
+  if (pty) pty->suspend = c;
+}
+
 uint8_t cell_pty_erase_char(const struct open_file *file) {
   struct pty *pty = pty_for_file(file);
   return pty == NULL ? 0x7f : pty->erase;
@@ -478,7 +510,7 @@ int64_t cell_pty_write_from_domain(struct domain *domain, struct open_file *file
   struct pty_ring *ring = file->pty_master ? &pty->to_slave : &pty->to_master;
   if (peer_closed(pty, file)) { return -EIO; }
   if (file->pty_master || (pty->oflag & (TTY_OPOST | TTY_ONLCR)) != (TTY_OPOST | TTY_ONLCR)) {
-    int64_t wrote = ring_write_from_user(domain, ring, buf, len);
+    int64_t wrote = ring_write_from_user(domain, pty, ring, buf, len);
     if (wrote > 0) { pty_notify(); }
     return wrote == 0 ? -EAGAIN : wrote;
   }

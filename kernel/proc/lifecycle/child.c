@@ -10,6 +10,11 @@
 #include "proc/user_namespace.h"
 
 enum {
+  SIGCONT = 18,
+  SIGCHLD = 17,
+  SA_NOCLDSTOP = 1,
+  CLD_STOPPED = 5,
+  CLD_CONTINUED = 6,
   ECHILD = 10,
   EFAULT = 14,
   WNOHANG = 1,
@@ -138,8 +143,36 @@ void cell_trace_detach_all(struct domain *tracer) {
 }
 #endif
 
+static void notify_job(struct domain *child, int signal) {
+  child->job_event = signal;
+  struct domain *parent = cell_find_domain(child->parent_id);
+  if (!parent || parent->zombie) return;
+  cell_wake_child_waiters(parent->id);
+  if (parent->signal_actions[SIGCHLD].flags & SA_NOCLDSTOP) return;
+  struct siginfo_fields64 info = {
+    .si_signo = SIGCHLD,
+    .si_code = signal == SIGCONT ? CLD_CONTINUED : CLD_STOPPED,
+    .sender = {pidns_local(pidns_active(parent), child->id), userns_visible(parent->user_ns, false, child->uid)},
+    .child_status = signal};
+  cell_signal_child_event(parent, info);
+}
+
+// Report the stop only after every CPU has given up its running thread.
+void cell_complete_group_stop(struct domain *child) {
+  if (!child->stop_signal || child->stop_complete || child->zombie || domain_has_running_thread(child)) return;
+  child->stop_complete = true;
+  notify_job(child, child->stop_signal);
+}
+void cell_continue_group(struct domain *child) {
+  if (!child->stop_signal || child->zombie) return;
+  child->stop_signal = 0;
+  child->stop_complete = false;
+  notify_job(child, SIGCONT);
+  smp_notify();
+}
+
 static int write_wait_result(struct domain *parent, const struct thread_wait *w, int pid, uint32_t uid, int status,
-                             const struct resource_usage *usage) {
+                             const struct resource_usage *usage, int job) {
   uint64_t addr = w->child_status;
   struct siginfo64 info = {0};
   if (addr && w->child_waitid && pid) {
@@ -151,6 +184,10 @@ static int write_wait_result(struct domain *parent, const struct thread_wait *w,
                                                                 : 1,
                                             .sender = {pid, userns_visible(parent->user_ns, false, uid)},
                                             .child_status = trapped || !signal ? status >> 8 : signal};
+    if (job) {
+      info.fields.si_code = job == SIGCONT ? CLD_CONTINUED : CLD_STOPPED;
+      info.fields.child_status = job;
+    }
     uint64_t times[] = {usage->user_us / 10000, usage->system_us / 10000};
     static_assert(sizeof(info.fields) == 32);
     __builtin_memcpy(info.pad, times, sizeof(times));
@@ -169,7 +206,7 @@ static int reap(struct domain *parent, struct domain *child, const struct thread
   struct resource_usage usage = cell_process_usage(child);
   cell_merge_usage(&usage, &child->children_usage);
   int id = pidns_local(pidns_active(parent), child->id);
-  if (write_wait_result(parent, w, id, child->uid, status, &usage)) { return -EFAULT; }
+  if (write_wait_result(parent, w, id, child->uid, status, &usage, 0)) { return -EFAULT; }
   if (w->child_options & WNOWAIT) { return id; }
   cell_merge_usage(&parent->children_usage, &usage);
   cell_pidfd_reap(child);
@@ -187,14 +224,14 @@ static int wait_result(struct domain *parent, const struct thread_wait *w) {
     if (!matches(parent, w, tid, t ? t->domain->pgrp_id : target->pgrp)) { continue; }
     if (!t) {
       if (!(w->child_options & WEXITED)) { continue; }
-      if (write_wait_result(parent, w, tid, target->uid, target->status, &target->usage)) { return -EFAULT; }
+      if (write_wait_result(parent, w, tid, target->uid, target->status, &target->usage, 0)) { return -EFAULT; }
       if (!(w->child_options & WNOWAIT)) { remove_target(link); }
       return tid;
     }
     if (t->trace.status) {
       // Only the real parent's final reap updates RUSAGE_CHILDREN.
       struct resource_usage usage = cell_process_usage(t->domain);
-      if (write_wait_result(parent, w, tid, t->domain->uid, t->trace.status, &usage)) { return -EFAULT; }
+      if (write_wait_result(parent, w, tid, t->domain->uid, t->trace.status, &usage, 0)) { return -EFAULT; }
       if (!(w->child_options & WNOWAIT)) { t->trace.status = 0; }
       return tid;
     }
@@ -209,6 +246,15 @@ static int wait_result(struct domain *parent, const struct thread_wait *w) {
     if (child->zombie) {
       if (w->child_options & WEXITED) { return reap(parent, child, w); }
       continue;
+    }
+    int event = child->job_event;
+    if (event && (w->child_options & (event == SIGCONT ? WCONTINUED : WSTOPPED))) {
+      int id = pidns_local(pidns_active(parent), child->id);
+      struct resource_usage usage = cell_process_usage(child);
+      int status = event == SIGCONT ? 0xffff : (event << 8) | 0x7f;
+      if (write_wait_result(parent, w, id, child->uid, status, &usage, event)) return -EFAULT;
+      if (!(w->child_options & WNOWAIT)) child->job_event = 0;
+      return id;
     }
     result = 0;
   }
@@ -248,7 +294,7 @@ void cell_wake_parent_of(struct domain *child) {
   if (signal && parent && !parent->zombie) {
     info.sender.uid = userns_visible(parent->user_ns, false, info.sender.uid);
     if (signal == 17) {
-      cell_signal_child_exit(parent, info);
+      cell_signal_child_event(parent, info);
     } else {
       cell_signal_domain(parent, signal, NULL);
     }
@@ -262,7 +308,7 @@ int cell_wait4_options(int pid, uint64_t status_addr, int options, uint64_t usag
                           .target = pid,
                           .child_status = status_addr,
                           .child_usage = usage_addr,
-                          .child_options = WEXITED};
+                          .child_options = WEXITED | (options & (WSTOPPED | WCONTINUED))};
   int result = wait_result(parent, &w);
   if (result || (options & WNOHANG)) { return result; }
   return cell_block_current(frame, w);
@@ -306,7 +352,7 @@ int cell_waitid(int which, int id, uint64_t info, unsigned options, uint64_t usa
   }
   int result = wait_result(parent, &w);
   if (result) { return result < 0 ? result : 0; }
-  if (options & WNOHANG) { return write_wait_result(parent, &w, 0, 0, 0, NULL); }
+  if (options & WNOHANG) { return write_wait_result(parent, &w, 0, 0, 0, NULL, 0); }
   if (nonblock) { return -11; }
   return cell_block_current(frame, w);
 }

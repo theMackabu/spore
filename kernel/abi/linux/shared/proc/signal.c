@@ -22,7 +22,7 @@ enum {
   SIG_UNBLOCK = 1,
   SIG_SETMASK = 2,
   SIGKILL = 9,
-  SIGSEGV = 11,
+  SIGSTOP = 19,
   SS_ONSTACK = 1,
   SS_DISABLE = 2,
   MINSIGSTKSZ = 2048,
@@ -79,13 +79,20 @@ int64_t sys_sigaltstack(struct trap_frame *frame, uint64_t new_addr, uint64_t ol
   return 0;
 }
 
+int sys_rt_sigpending(uint64_t addr, uint64_t size) {
+  if (size > sizeof(uint64_t)) return -EINVAL;
+  struct thread *t = cell_current_thread_internal();
+  uint64_t pending = (t->pending_signals | t->domain->pending_signals) & t->signal_mask;
+  return syscall_user_writable(addr, size) && vmm_copy_to_user(syscall_active_as(), addr, &pending, size) ? 0 : -EFAULT;
+}
+
 int64_t sys_rt_sigtimedwait(struct trap_frame *frame, uint64_t set, uint64_t info, uint64_t timeout, uint64_t size) {
   uint64_t mask;
   if (size != sizeof(mask)) { return -EINVAL; }
   if (!syscall_user_readable(set, size) || !vmm_copy_from_user(syscall_active_as(), &mask, set, size)) {
     return -EFAULT;
   }
-  mask &= ~((1ull << (SIGKILL - 1)) | (1ull << (19 - 1)));
+  mask &= ~((1ull << (SIGKILL - 1)) | (1ull << (SIGSTOP - 1)));
   struct thread_wait wait = {.reason = WAIT_SIGWAIT, .sigwait_set = mask, .sigwait_info = info};
   bool nonblock = false;
   if (timeout) {
@@ -137,9 +144,7 @@ int64_t sys_rt_sigprocmask(struct trap_frame *frame, uint64_t how, uint64_t set,
     if (how == SIG_BLOCK) mask |= next;
     else if (how == SIG_UNBLOCK) mask &= ~next;
     else mask = next;
-    mask &= ~(1ull << (SIGKILL - 1));
-    mask &= ~(1ull << (SIGSEGV - 1));
-    thread->signal_mask = mask;
+    thread->signal_mask = cell_sanitize_signal_mask(mask);
     // Under PTRACE_SYSCALL, expose the mask change's return value before
     // replacing the saved registers with the pending handler's arguments.
     if (!thread->trace.syscalls && (thread->pending_signals | thread->domain->pending_signals) != 0 && frame != NULL) {
@@ -153,6 +158,7 @@ int64_t sys_rt_sigprocmask(struct trap_frame *frame, uint64_t how, uint64_t set,
 int cell_rt_sigaction(int signal, uint64_t act_addr, uint64_t old_addr, uint64_t sigset_size) {
   struct domain *domain = cell_current_domain_internal();
   if (domain == NULL || signal <= 0 || signal >= NSIG || sigset_size != 8) { return -EINVAL; }
+  if (act_addr && (signal == SIGKILL || signal == SIGSTOP)) return -EINVAL;
   if (old_addr != 0) {
     struct k_sigaction64 old = {
       .handler = domain->signal_actions[signal].handler,

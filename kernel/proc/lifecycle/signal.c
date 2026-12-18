@@ -36,6 +36,10 @@ enum {
   SIGTERM = 15,
   SIGCHLD = 17,
   SIGCONT = 18,
+  SIGSTOP = 19,
+  SIGTSTP = 20,
+  SIGTTIN = 21,
+  SIGTTOU = 22,
   SIGURG = 23,
   SIGWINCH = 28,
   SIGPWR = 30,
@@ -46,7 +50,12 @@ static const uint64_t SA_NODEFER = 0x40000000ull;
 static const uint64_t SA_RESETHAND = 0x80000000ull;
 static const uint64_t SA_RESTART = 0x10000000ull;
 
+static bool stops(int signal) {
+  return signal >= SIGSTOP && signal <= SIGTTOU;
+}
+
 bool cell_user_signal_supported(int signal) {
+  if (stops(signal)) return true;
   return signal == SIGHUP || signal == SIGINT || signal == SIGQUIT || signal == SIGABRT || signal == SIGKILL ||
          signal == SIGUSR1 || signal == SIGSEGV || signal == SIGUSR2 || signal == SIGPIPE || signal == SIGALRM ||
          signal == SIGTERM || signal == SIGCHLD || signal == SIGCONT || signal == SIGURG || signal == SIGWINCH ||
@@ -63,11 +72,11 @@ static uint64_t signal_bit(int signal) {
 }
 
 static bool signal_is_unblockable(int signal) {
-  return signal == SIGKILL || signal == SIGSEGV;
+  return signal == SIGKILL || signal == SIGSTOP || signal == SIGSEGV;
 }
 
 uint64_t cell_sanitize_signal_mask(uint64_t mask) {
-  return mask & ~signal_bit(SIGKILL) & ~signal_bit(SIGSEGV);
+  return mask & ~signal_bit(SIGKILL) & ~signal_bit(SIGSTOP) & ~signal_bit(SIGSEGV);
 }
 
 static bool signal_is_blocked(const struct thread *thread, int signal) {
@@ -160,6 +169,33 @@ void cell_free_signals(struct queued_signal **queue) {
   }
 }
 
+static void discard_pending(uint64_t *pending, struct queued_signal **queue, uint64_t mask) {
+  if (!(*pending & mask)) return;
+  *pending &= ~mask;
+  while (*queue) {
+    struct queued_signal *item = *queue;
+    if (mask & signal_bit(item->info.si_signo)) {
+      *queue = item->next;
+      pool_free(&signal_pool, item);
+    } else queue = &item->next;
+  }
+}
+
+// Opposite job-control signals cancel at generation time, even when the
+// receiver blocks the signal or ignores its handler.
+static void prepare_job_signal(struct domain *d, int signal) {
+  if (!stops(signal) && signal != SIGCONT) return;
+  uint64_t mask = signal == SIGCONT
+                    ? signal_bit(SIGSTOP) | signal_bit(SIGTSTP) | signal_bit(SIGTTIN) | signal_bit(SIGTTOU)
+                    : signal_bit(SIGCONT);
+  discard_pending(&d->pending_signals, &d->queued_signals, mask);
+  for (size_t i = 0; i < cell_thread_slot_limit(); i++) {
+    struct thread *t = cell_thread_slot(i);
+    if (t && t->domain == d) discard_pending(&t->pending_signals, &t->queued_signals, mask);
+  }
+  if (signal == SIGCONT) cell_continue_group(d);
+}
+
 static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) {
   int signal = info.si_signo;
   if (thread == NULL || thread->domain == NULL || signal <= 0 || signal >= (int)NSIG) { return false; }
@@ -174,6 +210,14 @@ static bool deliver_signal(struct thread *thread, struct siginfo_fields64 info) 
   }
   struct domain *domain = thread->domain;
   struct signal_action *action = &domain->signal_actions[signal];
+  if (stops(signal) && (signal == SIGSTOP || !action->handler)) {
+    if (!domain->stop_signal) {
+      domain->stop_signal = signal;
+      cell_complete_group_stop(domain);
+      smp_notify();
+    }
+    return true;
+  }
   if (action->handler == 0 && signal_default_ignored(signal)) { return true; }
   if (action->handler == 0 || signal == SIGKILL) {
     terminate_domain_by_signal(domain, signal);
@@ -232,6 +276,7 @@ static struct thread *signal_target(struct domain *domain, int signal) {
 // coalesce, while each queued real-time signal retains its own sigval.
 int cell_post_signal(struct domain *d, struct thread *specific, struct siginfo_fields64 info) {
   int sig = info.si_signo;
+  prepare_job_signal(d, sig);
   if (info.si_code == -2) {
     struct queued_signal *q = specific ? specific->queued_signals : d->queued_signals;
     for (; q; q = q->next) {
@@ -268,10 +313,13 @@ int cell_post_signal(struct domain *d, struct thread *specific, struct siginfo_f
 }
 
 void cell_signal_domain(struct domain *domain, int signal, struct trap_frame *frame) {
+  prepare_job_signal(domain, signal);
   struct thread *target = signal_target(domain, signal);
   if (target == NULL) {
     domain->pending_signals |= signal_bit(signal);
     cell_signalfd_notify(domain);
+  } else if ((stops(signal) && !domain->signal_actions[signal].handler) || signal == SIGKILL) {
+    cell_deliver_signal_to_thread(target, signal);
   } else if (target == cell_current_thread_internal() && frame != NULL) {
     cell_signal_current(signal, frame);
   } else if (target->state == THREAD_RUNNABLE && target->running_cpu >= 0) {
@@ -457,7 +505,7 @@ struct siginfo_fields64 cell_pending_signal_info(struct thread *thread, int sign
   return info;
 }
 
-void cell_signal_child_exit(struct domain *parent, struct siginfo_fields64 info) {
+void cell_signal_child_event(struct domain *parent, struct siginfo_fields64 info) {
   struct thread *target = signal_target(parent, info.si_signo);
   if (target && target->running_cpu < 0) {
     deliver_signal(target, info);
@@ -492,6 +540,10 @@ bool cell_deliver_pending_signals(struct thread *thread) {
 
 bool cell_deliver_pending_signals_current(struct trap_frame *frame) {
   struct thread *thread = cell_current_thread_internal();
+  if (thread && frame && thread->domain && (thread->domain->stop_signal || thread->state == THREAD_ZOMBIE)) {
+    cell_schedule(frame);
+    return true;
+  }
   if (thread == NULL || frame == NULL || thread->domain == NULL ||
       (thread->pending_signals | thread->domain->pending_signals) == 0) {
     return false;
@@ -499,7 +551,7 @@ bool cell_deliver_pending_signals_current(struct trap_frame *frame) {
   thread->tf = *frame;
   bool delivered = cell_deliver_pending_signals(thread);
   *frame = thread->tf;
-  if (thread->state == THREAD_ZOMBIE) {
+  if (thread->state == THREAD_ZOMBIE || thread->domain->stop_signal) {
     cell_schedule(frame);
     return true;
   }
@@ -519,12 +571,13 @@ bool cell_signal_current_fault(int signal, struct trap_frame *frame, uint64_t fa
     cell_schedule(frame);
     return true;
   }
+  prepare_job_signal(thread->domain, signal);
   bool ignored = thread->domain != NULL && signal > 0 && signal < (int)NSIG &&
                  thread->domain->signal_actions[signal].handler == 1 && signal != SIGKILL;
   thread->tf = *frame;
   bool delivered = cell_deliver_signal_to_thread_fault(thread, signal, fault_addr, sig_code);
   *frame = thread->tf;
-  if (thread->state == THREAD_ZOMBIE) {
+  if (thread->state == THREAD_ZOMBIE || thread->domain->stop_signal) {
     cell_schedule(frame);
     return true;
   }
@@ -564,8 +617,12 @@ static int send_user_signal(struct domain *victim, struct thread *thread, int si
       !(signal == SIGKILL && pidns_active(victim) != pidns_current())) {
     return 0;
   }
+  // The AArch64 ptrace entry path reports a tracee's self-stop directly.
+  struct thread *self = cell_current_thread_internal();
+  if (signal == SIGSTOP && self->trace.parent && victim == self->domain && (!thread || thread == self)) return 0;
   if (cell_user_signal_supported(signal)) {
     if (thread) {
+      prepare_job_signal(victim, signal);
       (void)cell_deliver_signal_to_thread(thread, signal);
     } else {
       cell_signal_domain(victim, signal, NULL);

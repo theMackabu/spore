@@ -74,6 +74,7 @@ int main(void) {
   close(dfd);
 
   int ok_all = integration_linux_interfaces();
+  ok_all &= integration_job_control();
   ok_all &= integration_ipc();
   ok_all &= integration_tmpfile("/tmp");
   ok_all &= integration_tmpfile("/");

@@ -118,6 +118,8 @@ static const char *thread_state_text(enum thread_state state) {
   switch (state) {
   case THREAD_RUNNABLE:
     return "running";
+  case THREAD_STOPPED:
+    return "stopped";
   case THREAD_BLOCKED:
     return "blocked";
   case THREAD_ZOMBIE:
@@ -190,6 +192,8 @@ static char proc_state_char(enum thread_state state) {
   switch (state) {
   case THREAD_RUNNABLE:
     return 'R';
+  case THREAD_STOPPED:
+    return 'T';
   case THREAD_BLOCKED:
     return 'S';
   case THREAD_ZOMBIE:
@@ -294,7 +298,7 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
     proc_append_char(dst, cap, &len, '0' + ((domain->umask >> shift) & 7));
   }
   proc_append_str(dst, cap, &len, "\nState:\t");
-  enum thread_state state = task->thread ? task->thread->state : cell_domain_state(domain);
+  enum thread_state state = task->thread && !domain->stop_signal ? task->thread->state : cell_domain_state(domain);
   const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
   bool stopped = thread && thread->wait.reason == WAIT_TRACE;
   proc_append_char(dst, cap, &len, stopped ? 't' : proc_state_char(state));
@@ -415,7 +419,7 @@ static size_t proc_pid_proc_stat_text(char *dst, size_t cap, const struct proc_t
   proc_append_str(dst, cap, &len, task_name(task));
   proc_append_str(dst, cap, &len, ") ");
   const struct thread *thread = task->thread ? task->thread : cell_find_thread(domain->id);
-  enum thread_state state = task->thread ? task->thread->state : cell_domain_state(domain);
+  enum thread_state state = task->thread && !domain->stop_signal ? task->thread->state : cell_domain_state(domain);
   proc_append_char(dst, cap, &len, thread && thread->wait.reason == WAIT_TRACE ? 't' : proc_state_char(state));
   proc_append_char(dst, cap, &len, ' ');
   proc_append_u64(dst, cap, &len, pidns_local(task->view, (uint32_t)domain->parent_id));

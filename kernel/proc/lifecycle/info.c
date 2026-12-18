@@ -7,6 +7,7 @@
 enum thread_state cell_domain_state(const struct domain *domain) {
   if (domain == NULL) { return THREAD_UNUSED; }
   if (domain->zombie) { return THREAD_ZOMBIE; }
+  if (domain->stop_signal) return THREAD_STOPPED;
   bool blocked = false;
   for (size_t i = 0, limit = cell_thread_slot_limit(); i < limit; ++i) {
     struct thread *thread = cell_thread_slot(i);

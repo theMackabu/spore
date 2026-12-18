@@ -192,6 +192,10 @@ static int64_t deliver_tty_signal_or_eintr(struct trap_frame *frame) {
   int signal = cell_tty_take_pending_signal();
   if (signal == 0) { return -EINTR; }
   if (frame == NULL || cell_current_thread_internal() == NULL) { return -EINTR; }
+  if (signal == 20) {
+    cell_tty_signal_foreground(signal, NULL);
+    return -EINTR;
+  }
   cell_current_thread_internal()->tf = *frame;
   trap_set_result(&cell_current_thread_internal()->tf, (uint64_t)(-(int64_t)EINTR));
   (void)cell_deliver_signal_to_thread(cell_current_thread_internal(), signal);

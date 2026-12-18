@@ -30,6 +30,9 @@ struct domain {
   bool zombie;
   bool nondumpable;
   bool child_subreaper;
+  // Suspension is independent of each thread's I/O or timer wait.
+  uint8_t stop_signal, job_event;
+  bool stop_complete;
   uint8_t exit_signal;
   int exit_status;
   int term_signal;

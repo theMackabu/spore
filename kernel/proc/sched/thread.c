@@ -232,6 +232,16 @@ static void schedule(struct trap_frame *frame, bool saved) {
   uint32_t cpu = smp_current_cpu();
   struct thread *current_thread = cell_current_thread_internal();
   struct domain *old_domain = current_thread == NULL ? NULL : current_thread->domain;
+  if (old_domain && old_domain->stop_signal && !old_domain->zombie) {
+    if (!saved) cell_save_current(frame);
+    saved = true;
+    cell_account_mode(CPU_SYSTEM);
+    current_thread->running_cpu = -1;
+    smp_set_current_thread_slot(cpu, NULL);
+    cell_complete_group_stop(old_domain);
+    current_thread = NULL;
+    old_domain = NULL;
+  }
   size_t start = current_thread == NULL ? 0 : (size_t)(current_thread - threads) + 1;
   for (;;) {
     bool pending = false, eligible = false;
@@ -241,7 +251,7 @@ static void schedule(struct trap_frame *frame, bool saved) {
       struct thread *candidate = &threads[slot++];
       if (candidate->state == THREAD_BLOCKED) { pending = true; }
       if (candidate->state != THREAD_RUNNABLE) { continue; }
-      if (!(candidate->affinity & (1ull << cpu)) ||
+      if (candidate->domain->stop_signal || !(candidate->affinity & (1ull << cpu)) ||
           (candidate->running_cpu >= 0 && candidate->running_cpu != (int)cpu)) {
         pending = true;
         continue;
