@@ -362,6 +362,12 @@ static size_t proc_pid_status_text(char *dst, size_t cap, const struct proc_task
     if (i) { proc_append_char(dst, cap, &len, ' '); }
     proc_append_u64(dst, cap, &len, userns_visible(view, true, domain->groups[i]));
   }
+  proc_append_str(dst, cap, &len, "\nSigPnd:\t");
+  proc_append_hex_digits(dst, cap, &len, thread ? thread->pending_signals : 0, 16);
+  proc_append_str(dst, cap, &len, "\nShdPnd:\t");
+  proc_append_hex_digits(dst, cap, &len, domain->pending_signals, 16);
+  proc_append_str(dst, cap, &len, "\nSigBlk:\t");
+  proc_append_hex_digits(dst, cap, &len, thread ? thread->signal_mask : 0, 16);
   if (thread) {
     const struct linux_caps *caps = &thread->capabilities;
     proc_append_str(dst, cap, &len, "\nCapInh:\t");

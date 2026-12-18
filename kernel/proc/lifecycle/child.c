@@ -243,11 +243,11 @@ static int wait_result(struct domain *parent, const struct thread_wait *w) {
         !matches(parent, w, pidns_local(pidns_active(parent), child->id), child->pgrp_id)) {
       continue;
     }
-    if (child->zombie) {
-      if (w->child_options & WEXITED) { return reap(parent, child, w); }
-      continue;
-    }
+    if (child->zombie && (w->child_options & WEXITED)) { return reap(parent, child, w); }
+    // A fatal signal can take effect as soon as SIGCONT resumes the
+    // child. Its continued event remains observable until final reap.
     int event = child->job_event;
+    if (child->zombie && event != SIGCONT) continue;
     if (event && (w->child_options & (event == SIGCONT ? WCONTINUED : WSTOPPED))) {
       int id = pidns_local(pidns_active(parent), child->id);
       struct resource_usage usage = cell_process_usage(child);
@@ -256,7 +256,7 @@ static int wait_result(struct domain *parent, const struct thread_wait *w) {
       if (!(w->child_options & WNOWAIT)) child->job_event = 0;
       return id;
     }
-    result = 0;
+    if (!child->zombie) result = 0;
   }
   return result;
 }

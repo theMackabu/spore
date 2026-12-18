@@ -23,7 +23,15 @@ A fatal signal in the single-app profile goes back to the host as an [app result
 `SIGTTIN` and `SIGTTOU` does the same. A stopped task shows state `T`
 in procfs. A ptrace stop still shows `t`. The scheduler preserves each
 thread's blocked operation and reports the stop when no CPU is executing
-the job. `SIGCONT` resumes it even when blocked or ignored.
+the job. While stopped, ordinary signals remain pending. `SIGKILL` still
+terminates immediately and `SIGCONT` resumes the job even when blocked or
+ignored. A pending fatal signal can then terminate the job before it runs
+another user instruction. The parent can still collect the continuation
+with `waitid(WCONTINUED)` until it reaps the child.
+
+In `/proc/<pid>/status`, `SigPnd` shows signals pending for the thread,
+`ShdPnd` shows process-wide pending signals, and `SigBlk` shows the
+thread's blocked mask.
 
 A parent can observe transitions with `waitpid` using `WUNTRACED` and
 `WCONTINUED`, or `waitid` using `WSTOPPED` and `WCONTINUED`. Passing

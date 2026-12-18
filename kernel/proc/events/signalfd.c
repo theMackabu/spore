@@ -98,7 +98,7 @@ void cell_signalfd_notify(struct domain *domain) {
   size_t cursor = 0;
   struct thread *t;
   while ((t = cell_next_waiter(WAIT_SIGNALFD, &cursor))) {
-    if (domain && domain != t->domain) { continue; }
+    if (t->domain->stop_signal || (domain && domain != t->domain)) { continue; }
     int64_t rc = read_pending(t, t->wait.held_file, t->wait.buf, t->wait.len);
     if (rc != -11) {
       cell_finish_wait(t, rc);

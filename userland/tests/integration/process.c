@@ -866,6 +866,89 @@ static int blocking_stop(void) {
   return waitpid(child, &status, 0) == child && !status && ok;
 }
 
+static bool child_status_has(pid_t child, const char *state, const char *mask) {
+  char path[64], text[2048];
+  snprintf(path, sizeof(path), "/proc/%d/status", child);
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return false;
+  ssize_t n = read(fd, text, sizeof(text) - 1);
+  close(fd);
+  if (n <= 0) return false;
+  text[n] = 0;
+  return strstr(text, state) && (!mask || strstr(text, mask));
+}
+
+static int stopped_termination(int sig, bool sleeping) {
+  int gate[2];
+  if (pipe(gate)) return 0;
+  pid_t child = fork();
+  if (!child) {
+    close(gate[1]);
+    signal(SIGTERM, SIG_DFL);
+    if (sleeping) {
+      char ch;
+      read(gate[0], &ch, 1);
+    } else syscall(SYS_kill, getpid(), SIGSTOP);
+    _exit(77);
+  }
+  close(gate[0]);
+  if (child < 0) {
+    close(gate[1]);
+    return 0;
+  }
+  bool ready = !sleeping;
+  if (sleeping) {
+    for (int i = 0; i < 50 && !ready; i++) {
+      ready = child_status_has(child, "State:\tS (sleeping)", NULL);
+      if (!ready) usleep(10000);
+    }
+    kill(child, SIGSTOP);
+  }
+  int status;
+  siginfo_t si = {0};
+  int ok = waitpid(child, &status, WUNTRACED) == child && WIFSTOPPED(status) && WSTOPSIG(status) == SIGSTOP;
+  if (ok && sig == SIGTERM) {
+    int rc = sleeping ? syscall(SYS_tgkill, child, child, SIGTERM) : kill(child, SIGTERM);
+    ok = !rc && !waitid(P_PID, child, &si, WEXITED | WNOHANG | WNOWAIT) && !si.si_pid;
+    const char *mask = sleeping ? "SigPnd:\t0000000000004000" : "ShdPnd:\t0000000000004000";
+    ok = ok && ready && child_status_has(child, "State:\tT (stopped)", mask) && !kill(child, SIGCONT) &&
+         !waitid(P_PID, child, &si, WCONTINUED | WNOHANG) && si.si_pid == child && si.si_code == CLD_CONTINUED &&
+         si.si_status == SIGCONT;
+  } else if (ok) ok = !kill(child, SIGKILL);
+  pid_t got = 0;
+  for (int i = 0; i < 50 && ok && !got; ++i) {
+    got = waitpid(child, &status, WNOHANG);
+    if (!got) usleep(10000);
+  }
+  if (!got) {
+    kill(child, SIGKILL);
+    waitpid(child, NULL, 0);
+  }
+  close(gate[1]);
+  return ok && got == child && WIFSIGNALED(status) && WTERMSIG(status) == sig;
+}
+
+static volatile sig_atomic_t resumed_value;
+static void on_resume(int sig, siginfo_t *info, void *context) {
+  (void)context;
+  if (sig == SIGUSR1 && info->si_code == SI_QUEUE) resumed_value = info->si_value.sival_int;
+}
+static int stopped_queue(void) {
+  pid_t child = fork();
+  if (!child) {
+    struct sigaction sa = {.sa_sigaction = on_resume, .sa_flags = SA_SIGINFO};
+    if (sigaction(SIGUSR1, &sa, NULL) || syscall(SYS_kill, getpid(), SIGSTOP)) _exit(1);
+    _exit(resumed_value != 73);
+  }
+  if (child < 0) return 0;
+  int status;
+  int ok = waitpid(child, &status, WUNTRACED) == child && WIFSTOPPED(status) &&
+           !sigqueue(child, SIGUSR1, (union sigval){.sival_int = 73}) &&
+           child_status_has(child, "State:\tT (stopped)", "ShdPnd:\t0000000000000200") && !kill(child, SIGCONT);
+  if (!ok) kill(child, SIGKILL);
+  return waitpid(child, &status, 0) == child && !status && ok;
+}
+
 static int terminal_stop(void) {
   int master = posix_openpt(O_RDWR | O_NOCTTY), ready[2];
   if (master < 0 || grantpt(master) || unlockpt(master) || pipe(ready)) return 0;
@@ -917,8 +1000,14 @@ int integration_job_control(void) {
   int reaped = waitpid(pid, &status, 0);
   ok = ok && reaped == pid && WIFSIGNALED(status) && WTERMSIG(status) == SIGKILL;
   munmap((void *)counter, 4096);
+  int term = stopped_termination(SIGTERM, false), sleeping = stopped_termination(SIGTERM, true),
+      forced = stopped_termination(SIGKILL, false);
+  printf("[spore] stopped process TERM, blocked thread TERM and KILL: %s (%d %d %d)\n",
+         term && sleeping && forced ? "PASS" : "FAIL", term, sleeping, forced);
+  int queued = stopped_queue();
+  printf("[spore] queued signal payload after SIGCONT: %s\n", queued ? "PASS" : "FAIL");
   int blocked = blocking_stop(), pty = terminal_stop();
   printf("[spore] job control, blocking waitid and PTY suspend: %s (%d %d %d)\n",
          ok && blocked && pty ? "PASS" : "FAIL", ok, blocked, pty);
-  return ok && blocked && pty;
+  return ok && blocked && pty && term && sleeping && forced && queued;
 }
