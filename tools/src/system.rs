@@ -205,6 +205,8 @@ fn wasm_module(build: &Path) -> PathBuf {
 #[derive(Default)]
 pub struct WasmOptions<'a> {
     pub user: Option<&'a OsStr>,
+    pub console_exec: Option<&'a OsStr>,
+    pub console_args: &'a [OsString],
     pub disk: Option<&'a OsStr>,
     pub network: Option<&'a str>,
     pub memory: Option<&'a OsStr>,
@@ -257,6 +259,12 @@ impl WasmOptions<'_> {
                 .arg(crate::qemu_default(crate::arch::Arch::Aarch64))
                 .arg("--net")
                 .arg(settings);
+        }
+        if let Some(program) = self.console_exec {
+            cmd.arg("--exec")
+                .arg(program)
+                .arg("--")
+                .args(self.console_args);
         }
         Ok(cmd)
     }

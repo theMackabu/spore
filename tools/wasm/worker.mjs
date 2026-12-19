@@ -59,6 +59,7 @@ onmessage = async ({
     release,
     site,
     args,
+    consoleExec,
     input,
     online,
     persist,
@@ -130,6 +131,7 @@ onmessage = async ({
     console.info("[spore] Booting guest", info);
     const status = await run(await response.arrayBuffer(), elf, {
       ...media,
+      consoleExec,
       checkpointStorage: Boolean(media && persist),
       network,
       signal: controller.signal,

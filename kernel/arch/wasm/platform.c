@@ -288,6 +288,19 @@ void arch_reboot(void) {
   host_finish('R', 0, 0, NULL, 0);
 }
 
+static void append_args(struct init_program *program, const char *args, size_t bytes) {
+  while (bytes) {
+    size_t len = 0;
+    while (len < bytes && args[len]) {
+      ++len;
+    }
+    if (len == bytes || program->argc == INIT_MAX_ARGS) { boot_fail(BOOT_INVALID_PAYLOAD, "invalid guest arguments"); }
+    program->argv[program->argc++] = args;
+    args += len + 1;
+    bytes -= len + 1;
+  }
+}
+
 struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args, size_t bytes, unsigned devices,
                              uint64_t epoch, void *ram, size_t ram_bytes, unsigned count) {
   log_console = (devices & 64) != 0;
@@ -302,14 +315,28 @@ struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args
   struct spore_boot_info boot = {
     .hhdm_offset = hhdm, .realtime_epoch_sec = epoch, .modules = size ? &payload : NULL, .module_count = size ? 1 : 0};
   if (!size && bytes) {
-    payload =
-      (struct spore_boot_module){.phys_addr = (uintptr_t)args - hhdm, .size = bytes, .path = "/run/console-user"};
-    boot.modules = &payload;
-    boot.module_count = 1;
-    bytes = 0;
+    // A username alone has no terminator. With a console program the first
+    // NUL separates the optional username from the argument vector for init.
+    size_t user = 0;
+    while (user < bytes && args[user]) { ++user; }
+    if (user > 32) { boot_fail(BOOT_INVALID_PAYLOAD, "invalid console user"); }
+    if (user) {
+      payload =
+        (struct spore_boot_module){.phys_addr = (uintptr_t)args - hhdm, .size = user, .path = "/run/console-user"};
+      boot.modules = &payload;
+      boot.module_count = 1;
+    }
+    size_t consumed = user + (user < bytes);
+    args += consumed;
+    bytes -= consumed;
   }
   struct boot_profile profile = {0};
   boot_select_profile(&boot, &profile);
+  if (!size && bytes) {
+    if (!args[0]) { boot_fail(BOOT_INVALID_PAYLOAD, "empty console program"); }
+    append_args(&profile.program, args, bytes);
+    bytes = 0;
+  }
   const struct spore_memmap_entry usable = {
     .base = 0x100000, .length = ram_bytes - 0x100000, .type = SPORE_MEMMAP_USABLE};
   pmm_init(hhdm, &usable, 1);
@@ -340,16 +367,7 @@ struct trap_frame *wasm_boot(const uint8_t *image, size_t size, const char *args
     if (!ramfs_add_boot_file(&root, program.path, image, size, 0555)) {
       boot_fail(BOOT_INIT_FAILED, "cannot stage ELF");
     }
-    while (bytes) {
-      size_t len = 0;
-      while (len < bytes && args[len]) {
-        ++len;
-      }
-      if (len == bytes || program.argc == INIT_MAX_ARGS) { boot_fail(BOOT_INVALID_PAYLOAD, "invalid app arguments"); }
-      program.argv[program.argc++] = args;
-      args += len + 1;
-      bytes -= len + 1;
-    }
+    append_args(&program, args, bytes);
     if (!program.argc) { boot_fail(BOOT_INVALID_PAYLOAD, "missing argv[0]"); }
     if (disk && !ramfs_mkdir(&root, 0, "/data", 0555)) { boot_fail(BOOT_DATA_MOUNT_FAILED, "cannot create /data"); }
     vfs_init(&root, disk);

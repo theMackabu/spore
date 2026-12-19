@@ -319,6 +319,9 @@ try {
     for (let i = 0; i < 2; i++) {
       assert.equal(exec(spore, ["boot", "--wasm", "--root", systemDisk], 42).toString().trim(), "snapshot");
     }
+    exec(spore, [
+      "boot", "--wasm", "--root", systemDisk, "--user", "spore", "--exec", "ant", "--", "-e", "two words", "",
+    ], 43);
     const persistent = path.join(dir, "persistent.ext2");
     exec(spore, ["boot", "--wasm", "--root", systemDisk, "--persist", persistent], 42);
     exec(spore, ["boot", "--wasm", "--root", systemDisk, "--persist", persistent], 2);

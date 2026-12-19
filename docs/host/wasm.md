@@ -34,6 +34,13 @@ The default root is a disposable snapshot of `target/release/root.ext2`. Select 
 
 CLI guests default to one CPU and 64 MiB of RAM. Use `--memory 512M` or `--smp 4` to change the configuration. Virtual CPUs have independent registers and scheduler slots and take turns executing on one host worker.
 
+Use `--exec` to start a program on the console after the full system boots. Pass arguments after `--`. The console service runs the program directly as the selected guest user and starts the login shell when the program exits.
+
+```sh
+./target/release/spore boot --wasm --exec ant
+./target/release/spore boot --wasm --exec ant -- -e 'console.log(6 * 7)'
+```
+
 ## Networking
 
 `--net` enables outbound IPv4. A port forward also enables networking.
@@ -52,6 +59,8 @@ In another terminal, `curl http://127.0.0.1:8080/` returns `wasm`. Request `/qui
 ```
 
 Open `http://127.0.0.1:3000/` or the URL printed when using `--port`. The guest boots from `target/release/root.ext2` with 1 GiB of RAM. Use `?memory=512` to boot with 512 MiB. The server builds missing boot artifacts on first use. The loading bar tracks compressed disk bytes as the browser fetches them. Spore skips empty space, downloads each bundle once per boot from the network or browser cache, and verifies the contents before starting the guest. Reads during execution use memory and local browser storage. An upgrade can require bundles from both the previous and new disks.
+
+Open `/?exec=ant` to boot straight into the Ant REPL. Repeat `arg` to pass individual arguments, for example `/?exec=ant&arg=--version-raw`. These links use a disposable snapshot so a shared URL cannot run a program against your saved installation. Omit `exec` to return to your saved disk.
 
 Reloading reboots the guest with your saved disk changes. Use the same browser profile and site address (including the port and deployment path) to reopen the installation. One tab can write to a saved disk at a time. A waiting tab boots automatically when the other tab closes. Files in your home directory persist. The guest recreates `/tmp` at boot. Open `/?snapshot` for a disposable session starting from the base image. Drop a local ELF, packaged app or root disk onto the terminal to start it.
 

@@ -63,6 +63,7 @@ export function start(site, release) {
   window.spore = {
     stats: () => stats && { ...stats },
     resetDisk() {
+      if (options.has("exec")) return;
       if (!updating && active && confirmReset(active.disk)) boot(active.app, active.disk, true);
     },
   };
@@ -127,13 +128,16 @@ export function start(site, release) {
         finish(data.status);
       }
     };
+    const consoleExec = app ? undefined : options.get("exec") ?? undefined;
     worker.postMessage({
       app: typeof app === "string" ? new URL(app, site).href : app,
       disk: typeof disk === "string" ? new URL(disk, site).href : disk,
       release: disk === "./root.ext2" && !app ? release : null,
       site,
+      consoleExec,
       args: options.getAll("arg"),
-      persist: !options.has("snapshot"),
+      // A shared launch URL must never run commands against a visitor's saved files.
+      persist: consoleExec === undefined && !options.has("snapshot"),
       resetDisk,
       online: options.has("net"),
       initialSize: { rows: terminal.rows, cols: terminal.cols },
@@ -142,6 +146,9 @@ export function start(site, release) {
     });
   }
   const app = options.get("app");
+  if (options.has("exec") && (app || options.has("reset"))) {
+    throw new Error("Use exec without app or reset");
+  }
   const disk = options.get("disk") ?? (app ? null : "./root.ext2");
   let resetDisk = false;
   if (options.has("reset")) {

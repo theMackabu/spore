@@ -28,7 +28,8 @@ Usage:
   spore build --wasm ELF -o PAYLOAD [image options] [-- ARG...]
   spore publish --wasm [--userland] [DIRECTORY]    Publish a browser release (defaults to the local server directory)
   spore serve --wasm [--offline] [--port PORT]  Serve the browser runner on localhost (default port 3000)
-  spore boot --wasm [--user NAME] [--net] [--root EXT2]       Boot a disposable snapshot of a userland disk
+  spore boot --wasm [--user NAME] [--net] [--root EXT2] [--exec PROGRAM [-- ARG...]]
+                                      Boot a userland disk with an optional console program
   spore run --wasm ELF [--net | -p PORT] [image options] [--data EXT2] [-- ARG...]
   spore run ELF_OR_PACKAGE [image options] [VM options] [-- ARG...]
   spore boot APP_IMAGE [VM options]
@@ -249,6 +250,8 @@ fn execute() -> io::Result<i32> {
     let mut cpus = None;
     let mut root = None;
     let mut console_user = None;
+    let mut console_exec = None;
+    let mut console_args = Vec::new();
     let mut reset = false;
     let mut persist = None;
     let mut userland = false;
@@ -290,6 +293,10 @@ fn execute() -> io::Result<i32> {
             qemu_options = true;
             vm.timings = true;
             continue;
+        }
+        if key == "--" && boot && console_exec.is_some() {
+            console_args.extend(args);
+            break;
         }
         if key == "--" && !boot {
             pack.push(PathBuf::from(key));
@@ -340,6 +347,12 @@ fn execute() -> io::Result<i32> {
             }
             Some("--memory") if !build => {
                 memory = Some(value);
+                continue;
+            }
+            Some("--exec") if boot => {
+                if value.is_empty() || console_exec.replace(value).is_some() {
+                    return Err(io::Error::other("expected one console program"));
+                }
                 continue;
             }
             Some("--user") if boot => {
@@ -395,6 +408,11 @@ fn execute() -> io::Result<i32> {
             }
         }
     }
+    if console_exec.is_some() && (!wasm || (program.is_some() && root.is_none())) {
+        return Err(io::Error::other(
+            "boot --exec requires a Wasm full-system boot",
+        ));
+    }
     if console_user.is_some()
         && (program.is_some() && root.is_none()
             || architecture.as_deref().is_some_and(|a| a != "aarch64"))
@@ -404,6 +422,8 @@ fn execute() -> io::Result<i32> {
     if wasm {
         let mut hosted = system::WasmOptions {
             user: console_user.as_deref(),
+            console_exec: console_exec.as_deref(),
+            console_args: &console_args,
             disk: vm.root.as_deref(),
             memory: memory.as_deref(),
             cpus: cpus.as_deref(),

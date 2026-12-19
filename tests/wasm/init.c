@@ -58,8 +58,15 @@ static int process_code(void) {
   return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   if (getpid() != 1) { return 1; }
+  if (argc > 1) {
+    char user[16];
+    int fd = open("/run/console-user", O_RDONLY);
+    return argc == 5 && !strcmp(argv[0], "/sbin/init") && !strcmp(argv[1], "ant") &&
+           !strcmp(argv[2], "-e") && !strcmp(argv[3], "two words") && !argv[4][0] &&
+           fd >= 0 && read(fd, user, sizeof(user)) == 5 && !memcmp(user, "spore", 5) ? 43 : 9;
+  }
   if (!access("/reboot-test", F_OK)) {
     if (!access("/marker", F_OK)) {
       char header[4];

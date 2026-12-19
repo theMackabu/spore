@@ -147,6 +147,11 @@ int spawn_service(struct unit *unit) {
   if (pid < 0) { return -1; }
   if (!pid) {
     prepare_service_child(unit);
+    if (console_argv && streq(unit->name, "console.service")) {
+      execvp(console_argv[0], console_argv);
+      perror(console_argv[0]);
+      _exit(127);
+    }
     char copy[256];
     copy_text(copy, sizeof(copy), unit->config.exec_start);
     char *argv[ARG_CAP];

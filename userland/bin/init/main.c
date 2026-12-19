@@ -67,6 +67,7 @@ static void supervisor_poll_once(void) {
 }
 
 char console_user[33];
+char **console_argv;
 
 static bool load_console_user(void) {
   FILE *file = fopen("/run/console-user", "r");
@@ -78,7 +79,7 @@ static bool load_console_user(void) {
   return getpwnam(console_user) != NULL;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
   if (!load_console_user()) {
     fprintf(stderr, "mycelium: invalid or unknown console user: %.*s\n", 32, console_user);
     syscall(SYS_SPORE_SHUTDOWN, 0);
@@ -111,7 +112,9 @@ int main(void) {
   boot_run_login_banner();
   fflush(stdout);
   defer_console_start = false;
+  if (argc > 1) { console_argv = argv + 1; }
   (void)start_unit_name("console.service", err, sizeof(err));
+  console_argv = NULL; // Later starts use the configured login shell.
   boot_status_enabled = false;
 
   for (;;) {

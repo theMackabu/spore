@@ -31,6 +31,7 @@ async function boot(
     args = [],
     argv0 = "/app/server",
     consoleUser,
+    consoleExec,
     readDisk,
     readBoot,
     writeDisk,
@@ -60,7 +61,8 @@ async function boot(
   if (!Number.isInteger(cpuCount) || cpuCount < 1 || cpuCount > 64)
     throw new RangeError("expected 1 through 64 guest CPUs");
   const system = elf === null;
-  if (system && (!readDisk || args.length)) throw new Error("system boot requires a root disk");
+  if (system && !readDisk) throw new Error("system boot requires a root disk");
+  if (system && args.length && consoleExec === undefined) throw new Error("system arguments require exec");
   if (
     (!system && !(elf instanceof Uint8Array)) ||
     !Number.isSafeInteger(instructionLimit) ||
@@ -79,6 +81,13 @@ async function boot(
       throw new Error("invalid console user");
     }
     argv = new TextEncoder().encode(consoleUser);
+  }
+  if (consoleExec !== undefined) {
+    if (!system || typeof consoleExec !== "string" || !consoleExec || consoleExec.includes("\0"))
+      throw new Error("expected a console program for a full-system boot");
+    // The optional username comes first. Init receives the remaining NUL-separated arguments.
+    argv = new TextEncoder().encode([consoleUser ?? "", consoleExec, ...args].join("\0") + "\0");
+    if (argv.length > 4096 || args.length > 126) throw new Error("console arguments too long");
   } else if (!bundled && !system) {
     argv = new TextEncoder().encode([argv0, ...args].map((arg) => arg + "\0").join(""));
   }

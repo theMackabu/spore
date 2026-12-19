@@ -7,13 +7,15 @@ import { SerialInput } from "./input.mjs";
 import { GuestBootError, GuestSignal, run } from "./run.mjs";
 
 const [kernel, mode, path, ...args] = process.argv.slice(2);
-const { values: opt } = parseArgs({
+const { values: opt, positionals } = parseArgs({
   args,
+  allowPositionals: true,
   options: {
     memory: { type: "string", default: "64M" },
     cpus: { type: "string", default: "1" },
     disk: { type: "string" },
     user: { type: "string" },
+    exec: { type: "string" },
     net: { type: "string" },
     qemu: { type: "string" },
     result: { type: "string" },
@@ -101,6 +103,8 @@ try {
   process.exitCode = await run(fs.readFileSync(kernel), system ? null : fs.readFileSync(path), {
     ...media,
     consoleUser: opt.user,
+    consoleExec: opt.exec,
+    args: positionals,
     readBoot:
       bootImage === undefined
         ? undefined
