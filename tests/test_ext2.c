@@ -375,9 +375,29 @@ static void test_ext2plus_dynamic_inodes(void) {
   assert(info.inode_count == 32 + 2 * EXT2PLUS_CHUNK_INODES);
 
   assert(ext2_unlink(&fs, "/dyn-000"));
+  assert(ext2_flush(&fs));
   struct ext2_node reused;
   assert(ext2_create(&fs, "/reused-dynamic", false, 0644, &reused));
   assert(reused.ino == reused_ino);
+
+  // Small writes keep the inode hot while its directory falls out of the block cache.
+  // Mount a copy of only the writes that reached disk, as after an interrupted download.
+  for (unsigned i = 0; i < 80; ++i) {
+    assert(ext2_write_file(&fs, &reused, (uint64_t)i * fs.block_size, "x", 1) == 1);
+  }
+  char interrupted[300];
+  snprintf(interrupted, sizeof(interrupted), "%s.interrupted", path);
+  copy_file(path, interrupted);
+  FILE *copy = fopen(interrupted, "rb");
+  assert(copy);
+  struct ext2_fs snapshot;
+  assert(ext2_mount(&snapshot, file_read, copy));
+  struct ext2_node visible;
+  assert(ext2_lookup(&snapshot, "/reused-dynamic", &visible));
+  assert(visible.ino == reused.ino && ext2_is_regular(&visible));
+  assert(ext2_drop_cache(&snapshot));
+  assert(fclose(copy) == 0);
+  assert(remove(interrupted) == 0);
 
   assert(ext2_drop_cache(&fs));
   assert(fclose(f) == 0);

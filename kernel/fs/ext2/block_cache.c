@@ -11,6 +11,7 @@ struct block_cache_entry {
   uint32_t block;
   uint8_t next, pins;
   bool dirty;
+  bool publishes_names;
 };
 
 static struct block_cache_entry block_cache[BLOCK_CACHE_ENTRIES];
@@ -26,6 +27,7 @@ static void cache_insert(struct block_cache_entry *entry, struct ext2_fs *fs, ui
   entry->fs = fs;
   entry->block = block;
   entry->dirty = false;
+  entry->publishes_names = false;
   entry->next = *head;
   *head = (uint8_t)(entry - block_cache + 1);
 }
@@ -40,7 +42,7 @@ static void cache_remove(struct block_cache_entry *entry) {
   entry->fs = NULL;
 }
 
-static bool cache_flush_entry(struct block_cache_entry *entry) {
+static bool cache_write_entry(struct block_cache_entry *entry) {
   if (!entry->dirty) { return true; }
   if (entry->fs->write == NULL) { return false; }
   if (!entry->fs->write(entry->fs->ctx, (uint64_t)entry->block * entry->fs->block_size, entry->data,
@@ -48,9 +50,22 @@ static bool cache_flush_entry(struct block_cache_entry *entry) {
     return false;
   }
   entry->dirty = false;
+  entry->publishes_names = false;
   ext2_stat_counters.sectors_written += entry->fs->block_size / 512;
   ++ext2_stat_counters.block_cache_flushes;
   return true;
+}
+
+static bool cache_flush_entry(struct block_cache_entry *entry) {
+  // A busy file keeps its inode hot long after the directory becomes an LRU
+  // victim. Write the allocation and inode blocks before publishing the name.
+  if (entry->publishes_names) {
+    for (size_t i = 0; i < BLOCK_CACHE_ENTRIES; ++i) {
+      struct block_cache_entry *other = &block_cache[i];
+      if (other->fs == entry->fs && !other->publishes_names && !cache_write_entry(other)) { return false; }
+    }
+  }
+  return cache_write_entry(entry);
 }
 
 bool ext2_flush(struct ext2_fs *fs) {
@@ -97,6 +112,11 @@ static struct block_cache_entry *cache_find(const struct ext2_fs *fs, uint32_t b
   return NULL;
 }
 
+void ext2_cache_publishes_names(struct ext2_fs *fs, uint32_t block) {
+  struct block_cache_entry *entry = cache_find(fs, block);
+  if (entry && entry->dirty) { entry->publishes_names = true; }
+}
+
 static bool cache_victim(struct block_cache_entry **out) {
   struct block_cache_entry *victim = NULL, *empty = NULL;
   for (size_t i = 0; i < BLOCK_CACHE_ENTRIES; ++i) {
@@ -122,6 +142,7 @@ static void cache_update_clean(struct ext2_fs *fs, uint32_t block, const void *s
   if (entry == NULL) { return; }
   kmemcpy(entry->data, src, fs->block_size);
   entry->dirty = false;
+  entry->publishes_names = false;
   entry->age = ++block_cache_clock;
 }
 
@@ -182,6 +203,7 @@ bool ext2_write_block(struct ext2_fs *fs, uint32_t block, const void *src) {
   entry->age = ++block_cache_clock;
   kmemcpy(entry->data, src, fs->block_size);
   entry->dirty = true;
+  entry->publishes_names = false;
   return true;
 }
 

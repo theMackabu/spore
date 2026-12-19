@@ -183,6 +183,7 @@ static bool add_dirent(struct ext2_fs *fs, struct ext2_node *dir, const char *na
     write_dir_record(fs, record, ino, slot.rec_len - slot.used, len, type, name);
     if (!ext2_write_bytes(fs, off + slot.used, record, 8u + len)) { return false; }
     if (slot.used && !ext2_write_bytes(fs, off + 4, &slot.used, sizeof(slot.used))) { return false; }
+    ext2_cache_publishes_names(fs, block);
     if (!update_dir(fs, dir)) {
       if (slot.used) {
         (void)ext2_write_bytes(fs, off + 4, &slot.rec_len, sizeof(slot.rec_len));
@@ -202,7 +203,9 @@ static bool add_dirent(struct ext2_fs *fs, struct ext2_node *dir, const char *na
   }
   write_dir_record(fs, record, ino, fs->block_size, len, type, name);
   dir->size += fs->block_size;
-  if (!ext2_write_bytes(fs, (uint64_t)block * fs->block_size, record, 8u + len) || !update_dir(fs, dir)) {
+  bool wrote = ext2_write_bytes(fs, (uint64_t)block * fs->block_size, record, 8u + len);
+  if (wrote) { ext2_cache_publishes_names(fs, block); }
+  if (!wrote || !update_dir(fs, dir)) {
     dir->size -= fs->block_size;
     (void)ext2_trim_blocks(fs, dir, blocks);
     (void)ext2_write_inode(fs, dir);
@@ -444,7 +447,9 @@ static bool replace_record(struct ext2_fs *fs, const struct record_location *loc
   if (!ext2_read_bytes(fs, off, header, sizeof(header))) { return false; }
   kmemcpy(header, &ino, sizeof(ino));
   header[7] = fs->dirent_filetype ? type : 0;
-  return ext2_write_bytes(fs, off, header, sizeof(header));
+  if (!ext2_write_bytes(fs, off, header, sizeof(header))) { return false; }
+  ext2_cache_publishes_names(fs, loc->block_off / fs->block_size);
+  return true;
 }
 
 static bool replace_dirent(struct ext2_fs *fs, struct ext2_node *parent, const struct record_location *loc,

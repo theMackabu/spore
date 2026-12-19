@@ -118,6 +118,7 @@ const uint8_t *ext2_peek_block(struct ext2_fs *fs, uint32_t block);
 const uint8_t *ext2_cached_block(struct ext2_fs *fs, uint32_t block);
 bool ext2_read_block(struct ext2_fs *fs, uint32_t block, void *dst);
 bool ext2_write_block(struct ext2_fs *fs, uint32_t block, const void *src);
+void ext2_cache_publishes_names(struct ext2_fs *fs, uint32_t block);
 bool ext2_write_blocks_direct(struct ext2_fs *fs, uint32_t first_block, const void *src, uint32_t block_count);
 bool ext2_cache_range_has_dirty(struct ext2_fs *fs, uint32_t first_block, uint32_t block_count);
 struct block_cache_entry;
