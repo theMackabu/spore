@@ -28,7 +28,7 @@ Usage:
   spore build --wasm ELF -o PAYLOAD [image options] [-- ARG...]
   spore publish --wasm [--userland] [DIRECTORY]    Publish a browser release (defaults to the local server directory)
   spore serve --wasm [--offline] [--port PORT]  Serve the browser runner on localhost (default port 3000)
-  spore boot --wasm [--user NAME] [--net] [--root EXT2] [--exec PROGRAM [-- ARG...]]
+  spore boot --wasm [--user NAME] [--offline] [--root EXT2] [--exec PROGRAM [-- ARG...]]
                                       Boot a userland disk with an optional console program
   spore run --wasm ELF [--net | -p PORT] [image options] [--data EXT2] [-- ARG...]
   spore run ELF_OR_PACKAGE [image options] [VM options] [-- ARG...]
@@ -258,6 +258,7 @@ fn execute() -> io::Result<i32> {
     let mut tests = false;
     let mut wasm = false;
     let mut net = false;
+    let mut offline = false;
     let mut qemu_options = false;
     let mut app_options = false;
     while let Some(key) = args.next() {
@@ -267,6 +268,10 @@ fn execute() -> io::Result<i32> {
         }
         if key == "--net" && !build {
             net = true;
+            continue;
+        }
+        if key == "--offline" && boot {
+            offline = true;
             continue;
         }
         if key == "--wasm" {
@@ -408,6 +413,11 @@ fn execute() -> io::Result<i32> {
             }
         }
     }
+    if offline && (!wasm || net || !vm.forwards.is_empty()) {
+        return Err(io::Error::other(
+            "--offline requires Wasm boot without --net or port forwards",
+        ));
+    }
     if console_exec.is_some() && (!wasm || (program.is_some() && root.is_none())) {
         return Err(io::Error::other(
             "boot --exec requires a Wasm full-system boot",
@@ -466,7 +476,7 @@ fn execute() -> io::Result<i32> {
                     "supply --root EXT2 or build the userland image with spore build --userland",
                 ));
             }
-            let network = (net || !vm.forwards.is_empty())
+            let network = (!offline)
                 .then(|| app_network::forwards("user,id=sporenet".into(), "", &vm.forwards));
             hosted.disk = Some(base.as_os_str());
             hosted.persist = persist.as_deref();

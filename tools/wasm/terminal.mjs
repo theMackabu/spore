@@ -139,7 +139,7 @@ export function start(site, release) {
       // A shared launch URL must never run commands against a visitor's saved files.
       persist: consoleExec === undefined && !options.has("snapshot"),
       resetDisk,
-      online: options.has("net"),
+      online: !options.has("offline") && options.get("net") !== "0",
       initialSize: { rows: terminal.rows, cols: terminal.cols },
       cpuCount: Number(options.get("cpus") ?? 1),
       memoryMiB: Number(options.get("memory") ?? 1024),

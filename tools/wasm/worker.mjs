@@ -123,8 +123,11 @@ onmessage = async ({
       if (!response.ok) throw new Error(`Cannot open app (${response.status})`);
       elf = new Uint8Array(await response.arrayBuffer());
     }
-    if ((response.headers.get("Spore-Network") ?? (online ? "on" : "off")) === "on") {
-      network = await connectNetwork();
+    const mode = response.headers.get("Spore-Network");
+    if (online && mode === "on") network = await connectNetwork();
+    if (online && mode === "wisp") {
+      const { browserNetwork } = await import("./gateway.mjs");
+      network = browserNetwork();
     }
     const info = { arch: "aarch64", cpuCount, memoryMiB, jit: true, network: Boolean(network) };
     if (release) options.notice("Booting Spore…");

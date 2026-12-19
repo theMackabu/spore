@@ -1,4 +1,5 @@
 name = "spore"
+main = "cloudflare/worker.mjs"
 compatibility_date = "2026-11-05"
 
 [build]
@@ -6,6 +7,8 @@ command = "cargo run --release --locked -- publish --wasm --userland dist/spore 
 
 [assets]
 directory = "./dist/spore"
+binding = "ASSETS"
+run_worker_first = ["/net", "/net/*"]
 
 [[routes]]
 pattern = "spore.mack.pet"

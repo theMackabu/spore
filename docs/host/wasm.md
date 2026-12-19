@@ -43,7 +43,7 @@ Use `--exec` to start a program on the console after the full system boots. Pass
 
 ## Networking
 
-`--net` enables outbound IPv4. A port forward also enables networking.
+Full-system boots enable outbound IPv4 by default. Use `spore boot --wasm --offline` to disable it. For standalone apps, enable networking with `--net` or a port forward.
 
 ```sh
 ./target/release/spore run --wasm ant -p 8080 --env REVISION=wasm \
@@ -68,7 +68,11 @@ The DevTools console shows guest configuration, kernel messages and CPU exceptio
 
 To erase the current browser disk’s changes, run `spore.resetDisk()` in that tab’s DevTools console or add `?reset` to its URL, then confirm. The guest boots from the latest published base. The reset is used once.
 
-The local server enables outbound IPv4 through its WebSocket Ethernet relay by default. Pass `--offline` to boot without networking. Public static deployments run offline unless you provide a compatible Ethernet relay. Use `?app=./my-app.spore` to launch a hosted app instead. The JavaScript API accepts custom block and Ethernet devices, a cancellation signal and an instruction budget. [Launcher](../../tools/wasm/run.mjs)
+Browser networking is on by default on the local server and both Cloudflare domains. Add `?net=0` or `?offline` to disable it. The local server uses QEMU’s Ethernet relay unless started with `--offline`. A plain static host without a relay boots offline.
+
+The public demo uses the MIT-licensed [Unkernel network stack](https://github.com/pithings/unkernel/tree/main/js/core) for virtual DHCP, DNS and TCP. It maps the [enabled sites](../../tools/wasm/hosts.mjs) to virtual addresses. The [Cloudflare Worker](../../cloudflare/worker.mjs) forwards HTTP GET and HEAD requests over HTTPS and carries guest TLS on port 443 over a same-origin Wisp WebSocket. Cloudflare restricts direct TCP to some destinations, including its own network. Try `curl http://example.com/` or `curl https://api.github.com/`. Other ports, external UDP and inbound connections are unavailable on the public demo.
+
+Use `?app=./my-app.spore` to launch a hosted app instead. The JavaScript API accepts custom block and Ethernet devices, a cancellation signal and an instruction budget. [Launcher](../../tools/wasm/run.mjs)
 
 ## Publish a browser update
 

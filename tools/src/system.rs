@@ -69,6 +69,12 @@ pub fn build_wasm(build: &Path) -> io::Result<i32> {
     let cache = build.parent().unwrap().join("wasm-packages");
     for (name, url, digest, members) in [
         (
+            "network",
+            "https://registry.npmjs.org/unkernel/-/unkernel-0.3.0-261211-8c60aa6.tgz",
+            "8171889657a74a951d824f1bc9ab8b0347b3f124aa313a3cf4f6acd64ec75a74",
+            &["package/dist/_chunks/core.mjs", "package/LICENSE-MIT"][..],
+        ),
+        (
             "xterm",
             "https://registry.npmjs.org/@xterm/xterm/-/xterm-6.0.0.tgz",
             "908e66e04af6c8dc6b00dd3b54de088e2e81e5ed866284fd6c2fb3c2d1c7a3f6",
@@ -103,6 +109,8 @@ pub fn build_wasm(build: &Path) -> io::Result<i32> {
         "persistent.mjs",
         "input.mjs",
         "worker.mjs",
+        "gateway.mjs",
+        "hosts.mjs",
         "cli.mjs",
         "net.mjs",
         "serve.mjs",
