@@ -81,6 +81,17 @@ Open tabs check the server every five seconds and when brought to the foreground
 
 For the first rollout from the older runner, publish the same base at the same URL first so existing browser saves can be adopted. Tabs running the older code need one reload to pick up the update checker.
 
+### Deploy to Cloudflare
+
+From the repository root, preview the build and then deploy to both `spore.mack.pet` and `spore.themackabu.dev` with Wrangler.
+
+```sh
+direnv exec . npx wrangler deploy --dry-run
+direnv exec . npx wrangler deploy
+```
+
+Wrangler builds the browser release in `dist/spore/` and reuses `target/release/root.ext2` if present. Run `./target/release/spore build --userland` first when guest files change. Preserve `dist/spore/` between deployments so returning browsers can read older disks. Each hostname has its own browser saves.
+
 ## Verification
 
 | Command | Coverage |

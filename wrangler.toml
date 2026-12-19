@@ -1,0 +1,19 @@
+name = "spore"
+compatibility_date = "2026-11-05"
+
+[build]
+command = "cargo run --release --locked -- publish --wasm dist/spore && cp cloudflare/_headers dist/spore/"
+
+[assets]
+directory = "./dist/spore"
+
+[[routes]]
+pattern = "spore.mack.pet"
+custom_domain = true
+
+[[routes]]
+pattern = "spore.themackabu.dev"
+custom_domain = true
+
+[observability]
+enabled = true
