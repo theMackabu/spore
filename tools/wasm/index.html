@@ -15,8 +15,37 @@
       position: fixed;
       inset: 8px;
     }
+    #loading:not([hidden]) {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-content: center;
+      gap: 12px;
+      background: #101311;
+      color: #c5cfc7;
+      font: 13px ui-monospace, monospace;
+    }
+    #loading div {
+      display: flex;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    #loading progress {
+      width: min(300px, 80vw);
+      height: 3px;
+      border: 0;
+      background: #303831;
+      accent-color: #a4dfa8;
+    }
+    progress::-webkit-progress-bar { background: #303831; }
+    progress::-webkit-progress-value { background: #a4dfa8; }
+    progress::-moz-progress-bar { background: #a4dfa8; }
   </style>
   <main id="terminal" aria-label="Spore terminal"></main>
+  <section id="loading">
+    <div><span id="stage" role="status">Loading Spore…</span><span id="percent"></span></div>
+    <progress aria-labelledby="stage"></progress>
+  </section>
   <script type="module">
     const site = new URL("./", location.href);
     try {
@@ -44,6 +73,7 @@
       const [runner] = await Promise.all([import(new URL("terminal.mjs", assets)), loaded]);
       runner.start(site.href, release);
     } catch (error) {
+      document.getElementById("loading").hidden = true;
       document.querySelector("main").textContent = error.message;
     }
   </script>

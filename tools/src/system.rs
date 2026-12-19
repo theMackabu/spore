@@ -97,7 +97,6 @@ pub fn build_wasm(build: &Path) -> io::Result<i32> {
         "terminal.mjs",
         "release-disk.mjs",
         "publish.mjs",
-        "boot-pages.mjs",
         "browser-disk.mjs",
         "run.mjs",
         "disk.mjs",
@@ -316,13 +315,16 @@ pub fn program(name: &OsStr) -> io::Result<PathBuf> {
         return Ok(path.into());
     }
     if matches!(path.components().next(), Some(Component::Normal(part)) if part == name) {
+        let cache = env::var_os("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
+            .ok_or_else(|| io::Error::other("package cache needs HOME or XDG_CACHE_HOME"))?
+            .join("spore");
+        if name == "ant" {
+            return spore_packages::ant_canary(&cache);
+        }
         for package in spore_packages::catalog().packages {
             if let Some(member) = package.files.iter().find(|p| p.file_name() == Some(name)) {
-                let cache = env::var_os("XDG_CACHE_HOME")
-                    .map(PathBuf::from)
-                    .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
-                    .ok_or_else(|| io::Error::other("package cache needs HOME or XDG_CACHE_HOME"))?
-                    .join("spore");
                 let dest = cache.join("bin").join(&package.archive.sha256);
                 let exe = dest.join(name);
                 if !exe.is_file() {

@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { open, mkdir, readFile, writeFile, rename, rm, realpath, access } from "node:fs/promises";
+import { open, mkdir, readFile, writeFile, rename, rm, realpath, access, readdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { bootPages } from "./boot-pages.mjs";
+import { gzipSync } from "node:zlib";
 
 export const assets = [
   "index.html",
@@ -65,6 +65,31 @@ async function diskImage(file, size, out) {
   return id;
 }
 
+// Existing installations can still use any previous disk as their backing store.
+// Keep the original descriptors and objects intact for older runners.
+async function packDisk(out, id) {
+  const index = join(out, "disks", id + ".packs.json");
+  try {
+    await access(index);
+    return;
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  const { chunks } = JSON.parse(await readFile(join(out, "disks", id + ".json"), "utf8"));
+  const hashes = [...new Set(Object.values(chunks))];
+  const packs = [];
+  // Sixteen nonempty chunks make at most 4 MiB before compression.
+  for (let i = 0; i < hashes.length; i += 16) {
+    const members = hashes.slice(i, i + 16);
+    const data = await Promise.all(members.map((h) => readFile(join(out, "objects", h))));
+    const packed = gzipSync(Buffer.concat(data));
+    const key = hash(packed);
+    await atomic(join(out, "objects", key), packed);
+    packs.push({ key, bytes: packed.length, members });
+  }
+  await atomic(index, JSON.stringify(packs));
+}
+
 export async function publish(build, out, reuseDisk = false) {
   const web = join(build, "wasm-web");
   await Promise.all(
@@ -92,6 +117,9 @@ export async function publish(build, out, reuseDisk = false) {
       diskId = await diskImage(disk, info.size, out);
       if (reuseDisk) await atomic(cache, JSON.stringify({ stamp, id: diskId }));
     }
+    for (const name of await readdir(join(out, "disks"))) {
+      if (/^[a-f0-9]{64}\.json$/.test(name)) await packDisk(out, name.slice(0, 64));
+    }
     const files = await Promise.all(assets.map(async (name) => [name, await readFile(join(web, name))]));
     const id = hash(JSON.stringify([diskId, files.map(([name, bytes]) => [name, hash(bytes)])]));
     const dest = join(out, "releases", id);
@@ -105,8 +133,6 @@ export async function publish(build, out, reuseDisk = false) {
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, bytes);
         }
-        const warm = await bootPages(disk.fd, info.size, join(web, "spore_wasm.wasm"));
-        await writeFile(join(stage, "boot.pages.gz"), warm);
         try {
           await rename(stage, dest);
         } catch (e) {

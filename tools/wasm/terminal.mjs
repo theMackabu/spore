@@ -3,6 +3,15 @@ import { FitAddon } from "./fit/addon-fit.mjs";
 
 export function start(site, release) {
   const screen = document.getElementById("terminal");
+  const loading = document.getElementById("loading");
+  const stage = document.getElementById("stage");
+  const percent = document.getElementById("percent");
+  const bar = loading.querySelector("progress");
+  function showStage(text) {
+    stage.textContent = text;
+    percent.textContent = "";
+    bar.removeAttribute("value");
+  }
   const terminal = new Terminal({ cursorBlink: true, theme: { background: "#101311" } });
   const fit = new FitAddon();
   terminal.loadAddon(fit);
@@ -61,6 +70,7 @@ export function start(site, release) {
   terminal.onResize(({ rows, cols }) => worker?.postMessage({ size: { rows, cols } }));
   new ResizeObserver(() => fit.fit()).observe(screen);
   function finish(message) {
+    loading.hidden = true;
     worker?.terminate();
     worker = null;
     if (updating) {
@@ -86,6 +96,8 @@ export function start(site, release) {
       return;
     }
     terminal.reset();
+    loading.hidden = !(release && disk === "./root.ext2" && !app);
+    showStage("Loading Spore…");
     active = { app, disk };
     terminal.focus();
     stats = undefined;
@@ -96,10 +108,20 @@ export function start(site, release) {
         location.reload();
         return;
       }
-      if (data.bytes) terminal.write(data.bytes);
-      else if (data.stats) stats = data.stats;
-      else if (data.notice) terminal.writeln(data.notice);
-      else {
+      if (data.progress) {
+        const { loaded, total } = data.progress;
+        if (!loaded) stage.textContent = "Loading disk…";
+        bar.max = total || 1;
+        bar.value = loaded;
+        percent.textContent = Math.floor((100 * loaded) / bar.max) + "%";
+      } else if (data.bytes) {
+        loading.hidden = true;
+        terminal.write(data.bytes);
+      } else if (data.stats) stats = data.stats;
+      else if (data.notice) {
+        if (loading.hidden) terminal.writeln(data.notice);
+        else showStage(data.notice);
+      } else {
         if (stats) console.info("[spore]", data.status, stats);
         else console.info("[spore]", data.status);
         finish(data.status);

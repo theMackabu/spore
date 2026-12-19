@@ -291,7 +291,7 @@ userland/prebuilt/jq /usr/local/bin/jq
 userland/usr/local/bin/apk/spm /usr/local/bin/spm
 userland/prebuilt/htop /usr/local/bin/htop
 userland/prebuilt/nano /usr/local/bin/nano
-userland/prebuilt/ant /usr/local/bin/ant
+ant-canary /usr/local/bin/ant
 
 userland/prebuilt/libacl.so.1.2.2400 /lib/libacl.so.1.2.2400
 symlink libacl.so.1.2.2400 /lib/libacl.so.1

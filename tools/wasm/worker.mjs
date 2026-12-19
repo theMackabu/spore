@@ -99,6 +99,7 @@ onmessage = async ({
     if (!response.ok) throw new Error("Build the module with spore build --wasm first.");
     const options = {
       notice: (notice) => postMessage({ notice }),
+      progress: (loaded, total) => postMessage({ progress: { loaded, total } }),
       resetDisk,
       signal: controller.signal,
       onWaiting(error) {
@@ -125,6 +126,7 @@ onmessage = async ({
       network = await connectNetwork();
     }
     const info = { arch: "aarch64", cpuCount, memoryMiB, jit: true, network: Boolean(network) };
+    if (release) options.notice("Booting Spore…");
     console.info("[spore] Booting guest", info);
     const status = await run(await response.arrayBuffer(), elf, {
       ...media,

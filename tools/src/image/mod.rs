@@ -122,6 +122,12 @@ fn stage_manifest(root: &Path, manifest: &Path, source: &Path, prebuilt: &Path) 
             [b"dir", dst] => {
                 fs::create_dir_all(image_path(root, OsStr::from_bytes(dst).as_ref())?)?
             }
+            [b"ant-canary", dst] => {
+                let ant = spore_packages::ant_canary(&source.join(".cache/packages"))?;
+                let dst = image_path(root, OsStr::from_bytes(dst).as_ref())?;
+                copy_file(&ant, &dst)?;
+                chmod(&dst, 0o755)?;
+            }
             [b"symlink", target, dst] => put_link(
                 OsStr::from_bytes(target).as_ref(),
                 &image_path(root, OsStr::from_bytes(dst).as_ref())?,

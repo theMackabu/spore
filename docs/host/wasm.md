@@ -51,7 +51,7 @@ In another terminal, `curl http://127.0.0.1:8080/` returns `wasm`. Request `/qui
 ./target/release/spore serve --wasm
 ```
 
-Open `http://127.0.0.1:3000/` or the URL printed when using `--port`. The guest boots from `target/release/root.ext2` with 1 GiB of RAM. Use `?memory=512` to boot with 512 MiB. The server builds missing boot artifacts on first use. It briefly boots a disposable snapshot to collect startup disk pages and serves them in one compressed response. Later reads fetch disk chunks on demand.
+Open `http://127.0.0.1:3000/` or the URL printed when using `--port`. The guest boots from `target/release/root.ext2` with 1 GiB of RAM. Use `?memory=512` to boot with 512 MiB. The server builds missing boot artifacts on first use. The loading bar tracks compressed disk bytes as the browser fetches them. Spore skips empty space, downloads each bundle once per boot from the network or browser cache, and verifies the contents before starting the guest. Reads during execution use memory and local browser storage. An upgrade can require bundles from both the previous and new disks.
 
 Reloading reboots the guest with your saved disk changes. Use the same browser profile and site address (including the port and deployment path) to reopen the installation. One tab can write to a saved disk at a time. A waiting tab boots automatically when the other tab closes. Files in your home directory persist. The guest recreates `/tmp` at boot. Open `/?snapshot` for a disposable session starting from the base image. Drop a local ELF, packaged app or root disk onto the terminal to start it.
 
@@ -90,7 +90,7 @@ direnv exec . npx wrangler deploy --dry-run
 direnv exec . npx wrangler deploy
 ```
 
-Wrangler builds the browser release in `dist/spore/` and reuses `target/release/root.ext2` if present. Run `./target/release/spore build --userland` first when guest files change. Preserve `dist/spore/` between deployments so returning browsers can read older disks. Each hostname has its own browser saves.
+Every Wrangler build refreshes the Ant canary, rebuilds the userland image and publishes the browser release in `dist/spore/`. Preserve `dist/spore/` between deployments so returning browsers can read older disks. Each hostname has its own browser saves.
 
 ## Verification
 

@@ -76,7 +76,7 @@ const server = createServer((req, res) => {
   const immutable =
     (releaseAsset && allowed.has(releaseAsset[1])) ||
     /^objects\/[a-f0-9]{64}$/.test(path) ||
-    /^disks\/[a-f0-9]{64}\.json$/.test(path);
+    /^disks\/[a-f0-9]{64}(?:\.packs)?\.json$/.test(path);
   const published = immutable || path === "index.html" || path === "release.json";
   if (!published && !allowed.has(path)) {
     res.writeHead(404).end();

@@ -2,7 +2,7 @@ name = "spore"
 compatibility_date = "2026-11-05"
 
 [build]
-command = "cargo run --release --locked -- publish --wasm dist/spore && cp cloudflare/_headers dist/spore/"
+command = "cargo run --release --locked -- publish --wasm --userland dist/spore && cp cloudflare/_headers dist/spore/"
 
 [assets]
 directory = "./dist/spore"

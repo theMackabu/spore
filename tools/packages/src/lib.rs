@@ -1,3 +1,6 @@
+mod ant;
+pub use ant::ant_canary;
+
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{

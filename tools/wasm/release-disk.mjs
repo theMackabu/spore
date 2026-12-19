@@ -8,71 +8,105 @@ async function digest(bytes) {
   ).join("");
 }
 
-async function baseDisk(site, id, warmURL) {
-  if (!validId(id)) throw Error("Invalid release disk ID");
-  const response = await fetch(new URL("disks/" + id + ".json", site));
-  if (!response.ok) throw Error("Missing published disk " + id);
-  const bytes = await response.arrayBuffer();
-  if ((await digest(bytes)) !== id) throw Error("Published disk descriptor failed verification");
-  const { size, chunkSize, chunks } = JSON.parse(new TextDecoder().decode(bytes));
-  if (
-    !Number.isSafeInteger(size) ||
-    size <= 0 ||
-    chunkSize !== 256 * 1024 ||
-    !chunks ||
-    !Object.values(chunks).every(validId)
-  )
-    throw Error("Invalid disk descriptor");
-  const cache = new Map(),
-    warm = new Map();
-  if (warmURL) {
-    const pack = await fetch(warmURL);
-    if (pack.ok) {
-      const packed = await pack.blob();
-      const header = new Uint8Array(await packed.slice(0, 2).arrayBuffer());
-      const stream =
-        header[0] === 31 && header[1] === 139
-          ? packed.stream().pipeThrough(new DecompressionStream("gzip"))
-          : packed.stream();
-      const data = new Uint8Array(await new Response(stream).arrayBuffer());
-      if (data.length % 4100) throw Error("Invalid boot page bundle");
-      const view = new DataView(data.buffer);
-      for (let i = 0; i < data.length; i += 4100)
-        warm.set(view.getUint32(i, true), data.subarray(i + 4, i + 4100));
-    }
-  }
-  function read(off, dest) {
-    if (off < 0n || off + BigInt(dest.length) > BigInt(size)) return 0;
-    let pos = Number(off);
-    for (let done = 0; done < dest.length;) {
-      const page = warm.get(Math.floor(pos / 4096));
-      const span = page ? 4096 : chunkSize;
-      const offset = pos % span;
-      const n = Math.min(dest.length - done, span - offset);
-      const hash = chunks[Math.floor(pos / chunkSize)];
-      let chunk = page || cache.get(hash);
-      if (!chunk && hash) {
-        const req = new XMLHttpRequest();
-        req.open("GET", new URL("objects/" + hash, site), false);
-        req.responseType = "arraybuffer";
-        req.send();
-        if (
-          req.status !== 200 ||
-          req.response?.byteLength !== Math.min(chunkSize, size - (pos - (pos % chunkSize)))
-        )
-          throw Error("Failed to read release disk object " + hash);
-        chunk = new Uint8Array(req.response);
-        if (cache.size === 128) cache.delete(cache.keys().next().value);
-        cache.set(hash, chunk);
+async function loadDisks(site, ids, { signal, progress }) {
+  const disks = new Map();
+  const packs = new Map();
+  const lengths = new Map();
+  const chunkSize = 256 * 1024;
+  await Promise.all(
+    [...new Set(ids)].map(async (id) => {
+      if (!validId(id)) throw Error("Invalid release disk ID");
+      const [response, index] = await Promise.all(
+        [".json", ".packs.json"].map((suffix) => fetch(new URL("disks/" + id + suffix, site), { signal })),
+      );
+      if (!response.ok || !index.ok) throw Error("Missing published disk " + id);
+      const bytes = await response.arrayBuffer();
+      if ((await digest(bytes)) !== id) throw Error("Published disk descriptor failed verification");
+      const disk = JSON.parse(new TextDecoder().decode(bytes));
+      if (!Number.isSafeInteger(disk.size) || disk.size <= 0 || disk.chunkSize !== chunkSize || !disk.chunks)
+        throw Error("Invalid disk descriptor");
+      for (const [pos, hash] of Object.entries(disk.chunks)) {
+        const offset = Number(pos) * chunkSize;
+        if (!validId(hash) || !Number.isSafeInteger(offset) || offset < 0 || offset >= disk.size)
+          throw Error("Invalid disk chunk");
+        lengths.set(hash, Math.min(chunkSize, disk.size - offset));
       }
-      if (chunk) dest.set(chunk.subarray(offset, offset + n), done);
-      else dest.fill(0, done, done + n);
-      pos += n;
-      done += n;
+      for (const pack of await index.json()) {
+        if (
+          !validId(pack.key) ||
+          !Number.isSafeInteger(pack.bytes) ||
+          pack.bytes <= 0 ||
+          !Array.isArray(pack.members) ||
+          !pack.members.every((h) => lengths.has(h))
+        )
+          throw Error("Invalid disk download index");
+        packs.set(pack.key, pack);
+      }
+      disks.set(id, disk);
+    }),
+  );
+
+  const data = new Map();
+  const queue = [...packs.values()];
+  const total = queue.reduce((n, pack) => n + pack.bytes, 0);
+  let loaded = 0;
+  progress(loaded, total);
+  let percent = 0;
+  async function download() {
+    while (queue.length) {
+      const { key, bytes, members } = queue.shift();
+      const response = await fetch(new URL("objects/" + key, site), { signal });
+      if (!response.ok) throw Error("Failed to download disk data (" + response.status + ")");
+      const packed = new Uint8Array(bytes);
+      let at = 0;
+      const reader = response.body.getReader();
+      for (;;) {
+        const { value: part, done } = await reader.read();
+        if (done) break;
+        packed.set(part, at);
+        at += part.length;
+        loaded += part.length;
+        const next = Math.floor((100 * loaded) / total);
+        if (next !== percent) {
+          percent = next;
+          progress(loaded, total);
+        }
+      }
+      if (at !== bytes || (await digest(packed)) !== key) throw Error("Invalid disk download");
+      const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+      const unpacked = new Uint8Array(await new Response(stream).arrayBuffer());
+      at = 0;
+      for (const hash of members) {
+        const chunk = unpacked.subarray(at, at + lengths.get(hash));
+        if ((await digest(chunk)) !== hash) throw Error("Disk chunk failed verification");
+        data.set(hash, chunk);
+        at += chunk.length;
+      }
+      if (at !== unpacked.length) throw Error("Invalid disk bundle");
     }
-    return dest.length;
   }
-  return { size, read };
+  await Promise.all(Array.from({ length: Math.min(queue.length, 6) }, download));
+  if (data.size !== lengths.size) throw Error("Incomplete disk download");
+  return ids.map((id) => {
+    const { size, chunks } = disks.get(id);
+    const blocks = new Map(Object.entries(chunks).map(([i, hash]) => [Number(i), data.get(hash)]));
+    return {
+      size,
+      read(off, dest) {
+        if (off < 0n || off + BigInt(dest.length) > BigInt(size)) return 0;
+        for (let done = 0; done < dest.length;) {
+          const pos = Number(off) + done;
+          const offset = pos % chunkSize;
+          const n = Math.min(dest.length - done, chunkSize - offset);
+          const block = blocks.get(Math.floor(pos / chunkSize));
+          if (block) dest.set(block.subarray(offset, offset + n), done);
+          else dest.fill(0, done, done + n);
+          done += n;
+        }
+        return dest.length;
+      },
+    };
+  });
 }
 
 export async function mergeVolumes(module, old, incoming, local) {
@@ -106,7 +140,7 @@ async function select(channel, state) {
   }
 }
 
-async function install(site, release, latest, key, options) {
+async function install(site, release, key, options) {
   const root = await navigator.storage.getDirectory();
   const channel = await root.getDirectoryHandle(key, { create: true });
   let state;
@@ -118,6 +152,7 @@ async function install(site, release, latest, key, options) {
     if (error.name !== "NotFoundError") throw error;
   }
   if (!state) {
+    const [latest] = await loadDisks(site, [release.disk], options);
     const folder = await diskKey(
       { name: new URL("root.ext2", site).href, size: latest.size, lastModified: release.modified },
       latest.read,
@@ -139,9 +174,14 @@ async function install(site, release, latest, key, options) {
   )
     throw Error("Invalid saved installation");
   if (state.applied === release.disk && !options.resetDisk) {
-    const base = state.backing === release.disk ? latest : await baseDisk(site, state.backing);
+    const [base] = await loadDisks(site, [state.backing], options);
     return openOverlay(state.folder, base.size, base.read, options);
   }
+  const [latest, base = latest, old] = await loadDisks(
+    site,
+    options.resetDisk ? [release.disk] : [release.disk, state.backing, state.applied],
+    options,
+  );
   const folder = slots.find((slot) => slot !== state.folder);
   // An interrupted copy can only occupy the inactive slot.
   try {
@@ -153,8 +193,6 @@ async function install(site, release, latest, key, options) {
     previous,
     committed = false;
   try {
-    const base =
-      options.resetDisk || state.backing === release.disk ? latest : await baseDisk(site, state.backing);
     if (!options.resetDisk) {
       if (base.size !== latest.size)
         throw Error("Cannot merge disks with different capacities. Your saved installation was retained.");
@@ -165,7 +203,6 @@ async function install(site, release, latest, key, options) {
     }
     local = await openOverlay(folder, base.size, base.read, options);
     if (!options.resetDisk) {
-      const old = state.applied === state.backing ? base : await baseDisk(site, state.applied);
       const response = await fetch(new URL("./upgrade.wasm", import.meta.url));
       if (!response.ok) throw Error("Cannot load the filesystem updater");
       await mergeVolumes(await response.arrayBuffer(), old, latest, local);
@@ -194,14 +231,17 @@ async function install(site, release, latest, key, options) {
 }
 
 export async function releaseDisk(site, release, persist, options) {
-  const latest = await baseDisk(site, release.disk, new URL("./boot.pages.gz", import.meta.url));
-  if (!persist) return snapshotDisk(latest.size, latest.read);
+  if (!persist) {
+    const [latest] = await loadDisks(site, [release.disk], options);
+    return snapshotDisk(latest.size, latest.read);
+  }
   const key = "spore-site-" + (await digest(new TextEncoder().encode(site)));
   const opened = Promise.withResolvers();
   const closed = Promise.withResolvers();
-  const notice = setTimeout(() => options.notice("Opening saved installation…"), 1000);
+  const notice = setTimeout(() => options.notice("Waiting for the other tab to close…"), 1000);
   navigator.locks
     .request(key, { signal: options.signal }, async () => {
+      clearTimeout(notice);
       const current = await fetch(new URL("release.json", site), {
         cache: "no-store",
         signal: options.signal,
@@ -209,7 +249,7 @@ export async function releaseDisk(site, release, persist, options) {
       if (!current.ok) throw Error("Cannot check the active release");
       if ((await current.json()).id !== release.id)
         throw new DOMException("A newer release is available", "ReleaseChanged");
-      const media = await install(site, release, latest, key, options);
+      const media = await install(site, release, key, options);
       opened.resolve({
         ...media,
         close() {
